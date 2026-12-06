@@ -272,3 +272,23 @@
   - `./.venv/bin/python -m py_compile *.py tests/*.py` 退出码 `0`；
   - `./.venv/bin/pytest -v` 实测 `26 passed`（0 failed, 0 errors）；
   - `AppTest.from_file('app.py')` 实测 0 异常，正常渲染主标题 `求职投递助手`。
+
+---
+
+## CHG-013 — 第三轮升级：透传 24365 薪资/学历/发布日期并接入官方招聘类型与学历筛选
+
+- **提交类型**：`feat(ncss)`
+- **变更原因**：
+  1. 实测 24365 列表接口已返回 `lowMonthPay`/`highMonthPay`、`degreeName` 与 `publishDate`/`updateDate`，且支持官方 `jobType`（全职/实习/兼职）与 `degreeCode`（专科/本科/硕士/博士）筛选参数，但此前完全被丢弃。
+- **改前 vs 改后**：
+  - **改前**：`Posting` 仅保留标题、公司、地点、描述、链接、来源；24365 查询硬编码空 `jobType`/`degreeCode`。
+  - **改后**：
+    - `ncss_jobs.py` 扩展 `Posting`（新增 `salary`、`degree`、`published_at` 默认字段），新增 `JOB_TYPE_OPTIONS`、`DEGREE_OPTIONS`、`_format_salary` 与 `_format_epoch_ms`，并让 `search_ncss_with_warnings` / `search_ncss` 支持传入 `job_type` 与 `degree_code`。
+    - `export_utils.py` 在 Markdown 报告与 CSV 导出（追加末尾 3 列，兼容既有列序）中同步保留薪资、学历与发布日期。
+- **涉及文件**：
+  - `ncss_jobs.py`
+  - `export_utils.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译与既有单元测试回归通过；`tests/test_agent_v3.py`（于 `CHG-020` 补齐）覆盖薪资/时间格式化与参数透传。
