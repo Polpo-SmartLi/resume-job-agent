@@ -192,3 +192,23 @@
   - `./.venv/bin/python -m py_compile *.py tests/*.py` 退出码 `0`；
   - `./.venv/bin/pytest -v` 实测 `22 passed`（0 failed, 0 errors）；
   - 实时调用 `ncss_jobs.search_ncss_with_warnings(["Python"], ["上海"])` 返回 `4` 条在招职位（`failed=0`），`deepseek_web` TLS 握手正常完成（返回预期 `HTTP 401` 而非证书错误）。
+
+---
+
+## CHG-009 — 第二轮升级：新增防幻觉单岗深度诊断与简历定制引擎 (`job_coach.py`)
+
+- **提交类型**：`feat(coach)`
+- **变更原因**：
+  1. 第一轮已完成“找得到、排得准、导得出”，但针对用户真正心仪的某个具体岗位，仍缺少 JD 逐条差距拆解、针对性简历改写、高频面试预演与沟通开场白生成等核心求职 Agent 辅导能力。
+  2. 为避免全量岗位诊断浪费 Token，且坚守项目一贯的“防幻觉/原文可核验”底线，需要一套按需触发、带严格原文校验的独立诊断模块。
+- **改前 vs 改后**：
+  - **改前**：系统在给出岗位推荐列表与匹配理由后即结束，无单岗深度诊断与定制辅导能力。
+  - **改后**：新增 `job_coach.py`，定义 `MatchedStrength`、`SkillGap`、`ResumeRewrite`、`InterviewQuestion`、`JobDiagnosis` 与 `DiagnosisResult`，提供 `diagnose_job(...)`：
+    - 使用 `text_grounding.is_grounded` 逐条核验 `strengths[].resume_evidence`、`rewrites[].original_excerpt` 与 `interview_questions[].resume_evidence`，自动剔除未在简历原文出现的编造优势/改写条目，并在 `warnings` 中透明提示。
+    - 缺失完整 JD 时自动降级并附带保守分析提示，严格禁止猜测未写明的任职要求。
+- **涉及文件**：
+  - `job_coach.py`（新增）
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_job_coach.py`（于 `CHG-012` 补齐）验证完整诊断输出、编造条目拦截、PDF/空格容错校验与缺 JD 告警。
