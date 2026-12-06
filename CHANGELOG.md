@@ -5,6 +5,9 @@ Detailed rationale, before/after comparisons, and verification evidence are reco
 
 ## [Unreleased]
 
+### Changed
+- **CHG-005**: Parallelized multi-source retrieval (`24365`, employer sites, regional boards, Guopin) via `ThreadPoolExecutor`, added thread-safe main-thread `progress_callback` reporting, batched LLM ranking (`batch_size=10`), and unified cross-source deduplication with global score sorting in `job_recommendation.py`.
+
 ### Added
 - **CHG-004**: Network retries with exponential backoff in `ncss_jobs.py` and `deepseek_web.py`, `.env` auto-loading plus configurable `DEEPSEEK_TIMEOUT`/`DEEPSEEK_MAX_RETRIES`, soft 24365 city fallback (`resolve_area_optional`), and 1-step Agentic query refinement (`_refine_ncss_queries`) when 24365 initial keywords yield zero jobs.
 - **CHG-002**: Multi-format résumé parsing (`extract_resume_from_file`, `ResumeExtraction`, `SUPPORTED_RESUME_EXTENSIONS`) supporting `.docx` (paragraphs and deduplicated table cells), `.txt`/`.md` (UTF-8/GB18030 auto-fallback), encrypted PDF checks, and low-text scanned PDF diagnostic warnings in `resume_parser.py`.

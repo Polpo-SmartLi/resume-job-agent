@@ -91,3 +91,25 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 语法编译通过；`tests/test_ncss_and_sources.py` 与 `tests/test_recommendation_pipeline.py`（于 `CHG-007` 补齐）验证城市软降级与首轮零结果自动改词闭环。
+
+---
+
+## CHG-005 — 多源并行检索、分批匹配防超时、跨平台去重与全局评分排序
+
+- **提交类型**：`perf(pipeline)`
+- **变更原因**：
+  1. 原流程按 24365 → 企业官网 → 地方公共招聘 → 国聘严格串行抓取，多选渠道时总耗时线性累加。
+  2. 原 `rank_candidates` 把所有候选 JD 一次性塞入单次 DeepSeek 请求，候选数多时极易超时并导致整批岗位全部变为“未完成模型评估”；同时企业官网与平台岗位分开排序，导致展示顺序割裂且可能出现跨平台重复岗位。
+  3. 原入口 `recommend_jobs` 无阶段进度回调，前端只能显示静态旋转等待。
+- **改前 vs 改后**：
+  - **改前**：串行抓取各渠道；企业岗位与平台岗位分两组独立排序且未跨组去重；单次请求评估全部候选；无进度回调。
+  - **改后**：
+    - 使用 `ThreadPoolExecutor` + `as_completed` 并行抓取所有启用渠道，并在**主线程**安全调用可选 `progress_callback(stage_key, message)`（避免 Streamlit 子线程上下文错误）。
+    - 跨所有来源按 `(company, title, location)` 统一去重，优先保留描述更完整的记录。
+    - `rank_candidates` 支持按 `batch_size=10` 自动分批并发评估，单批异常不影响其他批次，最终将所有匹配项按 `(score, has_description)` 降序全局排序。
+- **涉及文件**：
+  - `job_recommendation.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_recommendation_pipeline.py`（于 `CHG-007` 补齐）验证并行回调、>12 候选分批合并、跨源去重及全局排序。
