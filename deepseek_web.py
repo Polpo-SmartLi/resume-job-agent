@@ -1,10 +1,13 @@
 """DeepSeek Search and Fetch client for public recruitment pages."""
 
 import json
+import time
+from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 API_BASE = "https://api.deepseek.com/v1/tools"
+_RETRY_STATUS_CODES = {429, 500, 502, 503, 504}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -12,15 +15,29 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def request_tool(tool, fields, key):
+def request_tool(tool, fields, key, retries=2):
     request = Request(
         f"{API_BASE}/{tool}",
         data=json.dumps(fields, ensure_ascii=False).encode("utf-8"),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         method="POST",
     )
-    with build_opener(NoRedirect()).open(request, timeout=12) as response:
-        payload = json.load(response)
+    opener = build_opener(NoRedirect())
+    for attempt in range(retries + 1):
+        try:
+            with opener.open(request, timeout=12) as response:
+                payload = json.load(response)
+            break
+        except HTTPError as error:
+            if error.code in _RETRY_STATUS_CODES and attempt < retries:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
+            raise
+        except (URLError, TimeoutError):
+            if attempt < retries:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
+            raise
     if not isinstance(payload, dict):
         raise ValueError("Invalid response from DeepSeek")
     return payload

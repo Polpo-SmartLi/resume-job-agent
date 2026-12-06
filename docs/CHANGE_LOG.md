@@ -67,3 +67,27 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 语法编译通过；`tests/test_grounding.py`（于 `CHG-007` 补齐）验证 PDF 换行、中英空格、Markdown 链接/加粗及编造引文拦截。
+
+---
+
+## CHG-004 — 增强网络重试、24365 城市软降级与首轮零结果自动改词 Agent 闭环
+
+- **提交类型**：`feat(agent)`
+- **变更原因**：
+  1. 原有 `ncss_jobs.get` 与 `deepseek_web.request_tool` 无任何重试与 `User-Agent`，遇偶发网络抖动或 429/5xx 即直接报错丢结果。
+  2. 原 `ncss_jobs.resolve_area` 若未匹配到城市字典会直接抛出 `RuntimeError` 中断 24365 全部搜索；且 `ChatOpenAI` 固定 `timeout=30, max_retries=0` 且不加载 `.env`。
+  3. 当简历提取的首轮冷门搜索词在 24365 搜不到职位时，缺乏自动放宽检索词的重试机制。
+- **改前 vs 改后**：
+  - **改前**：单次请求无重试；地区词未命中直接阻断 24365 检索；首轮 0 结果直接结束；`.env` 需手动导出。
+  - **改后**：
+    - `ncss_jobs.py` 增加 `User-Agent` 与 HTTP 429/5xx 及超时指数退避重试（默认最多重试 2 次）；新增 `resolve_area_optional` 与 `search_ncss_with_warnings`，城市未命中时软降级为不限城市检索并返回明确提示（保留 `resolve_area` 与 `search_ncss` 兼容接口）。
+    - `deepseek_web.py` 的 `request_tool` 保留 `NoRedirect` 安全边界并增加瞬断重试。
+    - `job_recommendation.py` 自动加载 `.env`（`load_dotenv(override=False)`），支持 `DEEPSEEK_TIMEOUT`（默认 45s）与 `DEEPSEEK_MAX_RETRIES`（默认 2）；新增 `RefinedQueries` 与 `_fetch_ncss_with_refinement`，在 24365 接口正常但首轮返回 0 个岗位时自动调整通用搜索词重试 1 次并追加透明提示。
+- **涉及文件**：
+  - `ncss_jobs.py`
+  - `deepseek_web.py`
+  - `job_recommendation.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_ncss_and_sources.py` 与 `tests/test_recommendation_pipeline.py`（于 `CHG-007` 补齐）验证城市软降级与首轮零结果自动改词闭环。

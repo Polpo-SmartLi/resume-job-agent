@@ -2,16 +2,20 @@
 
 import json
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import lru_cache
 from html.parser import HTMLParser
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 BASE = "https://www.ncss.cn"
 JOB_INDEX = f"{BASE}/student/jobs/index.html"
 LIST_PATH = "/student/jobs/jobslist/ajax/"
+USER_AGENT = "Mozilla/5.0 (compatible; ResumeJobAgent/1.0)"
+_RETRY_STATUS_CODES = {429, 500, 502, 503, 504}
 LIST_DEFAULTS = dict.fromkeys((
     "jobType", "areaCode", "jobName", "monthPay", "industrySectors",
     "property", "categoryCode", "memberLevel", "recruitType", "sortType",
@@ -29,7 +33,7 @@ class Posting:
     source: str = "24365"
 
 
-def get(path, params=None):
+def get(path, params=None, retries=2):
     url = BASE + path
     if params:
         url += "?" + urlencode(params)
@@ -37,9 +41,22 @@ def get(path, params=None):
         "X-Requested-With": "XMLHttpRequest",
         "Accept": "application/json, text/html",
         "Referer": JOB_INDEX,
+        "User-Agent": USER_AGENT,
     })
-    with urlopen(request, timeout=10) as response:
-        return response.read(2_000_000).decode("utf-8-sig")
+    for attempt in range(retries + 1):
+        try:
+            with urlopen(request, timeout=10) as response:
+                return response.read(2_000_000).decode("utf-8-sig")
+        except HTTPError as error:
+            if error.code in _RETRY_STATUS_CODES and attempt < retries:
+                time.sleep(0.4 * (2 ** attempt))
+                continue
+            raise
+        except (URLError, TimeoutError):
+            if attempt < retries:
+                time.sleep(0.4 * (2 ** attempt))
+                continue
+            raise
 
 
 @lru_cache(maxsize=1)
@@ -55,6 +72,27 @@ def area_codes():
     }
 
 
+def _match_area_code(cities, codes):
+    folded_codes = {name.casefold(): code for name, code in codes.items()}
+    for raw_city in cities:
+        city = raw_city.strip()
+        if not city:
+            continue
+        candidates = (
+            city,
+            city.removesuffix("市"),
+            city.removesuffix("省"),
+            city + "市",
+        )
+        for name in candidates:
+            if name in codes:
+                return codes[name]
+            matched = folded_codes.get(name.casefold())
+            if matched:
+                return matched
+    return ""
+
+
 def resolve_area(cities):
     if not cities:
         return ""
@@ -62,11 +100,25 @@ def resolve_area(cities):
         codes = area_codes()
     except (OSError, ValueError) as error:
         raise RuntimeError("24365 的地区字典暂时无法读取，请稍后重试。") from error
-    for city in cities:
-        for name in (city, city.removesuffix("市"), city + "市"):
-            if name in codes:
-                return codes[name]
+    matched = _match_area_code(cities, codes)
+    if matched:
+        return matched
     raise RuntimeError("24365 地区筛选中找不到这个城市，请使用平台上的中文城市名称。")
+
+
+def resolve_area_optional(cities):
+    """Resolve a 24365 area code, falling back softly to all cities with a warning."""
+    if not cities:
+        return "", ""
+    try:
+        codes = area_codes()
+    except (OSError, ValueError):
+        return "", "24365 的地区字典暂时无法读取，本次已按不限城市检索 24365 职位。"
+    matched = _match_area_code(cities, codes)
+    if matched:
+        return matched, ""
+    display_city = next((city.strip() for city in cities if city.strip()), "")
+    return "", f"24365 地区筛选未匹配到「{display_city}」，本次已按不限城市检索 24365 职位。"
 
 
 class JobDescription(HTMLParser):
@@ -107,8 +159,9 @@ def read_posting(row):
     return Posting(title, row["recName"], row["areaCodeName"], description, BASE + path)
 
 
-def search_ncss(keywords, cities):
-    area = resolve_area(cities)
+def search_ncss_with_warnings(keywords, cities):
+    area, area_warning = resolve_area_optional(cities)
+    warnings = [area_warning] if area_warning else []
     groups = []
     failures = 0
     for term in keywords:
@@ -139,4 +192,9 @@ def search_ncss(keywords, cities):
                 continue
             rows.setdefault(job_id, row)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        return list(pool.map(read_posting, list(rows.values())[:20])), failures
+        return list(pool.map(read_posting, list(rows.values())[:20])), failures, warnings
+
+
+def search_ncss(keywords, cities):
+    postings, failures, _ = search_ncss_with_warnings(keywords, cities)
+    return postings, failures
