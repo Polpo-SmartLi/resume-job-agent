@@ -415,3 +415,26 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 本地运行 `./.venv/bin/python evals/run_eval.py` 全部基准断言通过（退出码 `0`）。
+
+---
+
+## CHG-020 — 补齐第三轮全量离线单元测试与最终回归验证
+
+- **提交类型**：`test(v3)`
+- **变更原因**：
+  1. 为 SQLite 看板、24365 新字段与筛选透传、3 步自主 Agent 闭环与轨迹统计、多岗对比、限定追问及定制简历导出建立自动化回归保障。
+- **改前 vs 改后**：
+  - **改前**：测试套件覆盖前两轮共 26 个用例，尚未覆盖第三轮新增模块。
+  - **改后**：
+    - 新增 `tests/test_tracker_store.py`：验证 SQLite 收藏、去重更新、状态流转筛选、删除及历史浏览记录。
+    - 新增 `tests/test_agent_v3.py`（4 个测试）：覆盖 24365 薪资/时间戳格式化与 `jobType`/`degreeCode` 透传、3 步自主检索闭环与 `RunTelemetry` 轨迹、多岗对比防幻觉与限定上下文问答、定制版 `.md`/`.docx` 往返解析保真度。
+- **涉及文件**：
+  - `tests/test_tracker_store.py`（新增）
+  - `tests/test_agent_v3.py`（新增）
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - `./.venv/bin/python -m py_compile *.py tests/*.py evals/*.py` 退出码 `0`；
+  - `./.venv/bin/pytest -v` 实测 `31 passed`（0 failed, 0 errors）；
+  - `./.venv/bin/python evals/run_eval.py` 实测全部基准通过（Grounding `12/12`, Multi-format parsing `3/3`, Coach blocked=`2`, DOCX round-trip=`OK`）；
+  - `AppTest.from_file('app.py')` 实测 `0` 异常，正常渲染双标签页（`tabs: 2`）。

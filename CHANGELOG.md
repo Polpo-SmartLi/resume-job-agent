@@ -9,6 +9,7 @@ Detailed rationale, before/after comparisons, and verification evidence are reco
 - **CHG-005**: Parallelized multi-source retrieval (`24365`, employer sites, regional boards, Guopin) via `ThreadPoolExecutor`, added thread-safe main-thread `progress_callback` reporting, batched LLM ranking (`batch_size=10`), and unified cross-source deduplication with global score sorting in `job_recommendation.py`.
 
 ### Added
+- **CHG-020**: Added `tests/test_tracker_store.py` and `tests/test_agent_v3.py` covering SQLite tracker CRUD/seen history, 24365 metadata/filter passthrough, 3-step autonomous Agent loop & trace telemetry, multi-job comparison, scoped Q&A, and tailored `.docx`/`.md` résumé round-trip (`31` total tests passing).
 - **CHG-019**: Added GitHub Actions workflow (`.github/workflows/ci.yml`) running `py_compile`, `pytest`, and deterministic offline benchmark (`evals/run_eval.py`) on Python 3.14.
 - **CHG-018**: Upgraded `app.py`, `.env.example`, and `README.md` with top-level Search/Tracker tabs, dual-model selectors, 24365 job-type/degree filters, salary/degree/date badges, Agent execution trace & telemetry panel, SQLite application tracker tab & seen-job filtering, 2–4 job comparison matrix, scoped Q&A form, and one-click tailored `.docx`/`.md` résumé downloads.
 - **CHG-017**: Added `resume_tailor.py` (`apply_verified_rewrites`, `build_tailored_resume_markdown`, `build_tailored_resume_docx`) to apply user-accepted grounded edits into downloadable tailored `.md` and `.docx` résumés.
