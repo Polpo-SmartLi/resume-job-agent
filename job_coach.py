@@ -6,7 +6,7 @@ import os
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
-from job_recommendation import _env_int, invoke_model
+from job_recommendation import _build_chat_model, invoke_model
 from text_grounding import PreparedText, is_grounded
 
 _SEVERITY_ALIASES = {
@@ -143,26 +143,24 @@ def _verify_diagnosis(raw: JobDiagnosis, resume_text: str, has_full_jd: bool) ->
     )
 
 
-def diagnose_job(resume_text: str, job, match=None, *, api_key=None) -> DiagnosisResult:
+def diagnose_job(resume_text: str, job, match=None, *, api_key=None, model_name=None, telemetry=None) -> DiagnosisResult:
     """Run an on-demand grounded single-job diagnosis, rewrite, interview prep, and outreach."""
     load_dotenv(override=False)
     api_key = api_key or os.getenv("DEEPSEEK_API_KEY")
     if not api_key:
         raise RuntimeError("请在页面的「API 配置」中填写 DeepSeek API 密钥。")
     try:
-        from langchain_openai import ChatOpenAI
+        resolved_model = (
+            model_name
+            or os.getenv("DEEPSEEK_COACH_MODEL")
+            or os.getenv("DEEPSEEK_JOB_SEARCH_MODEL")
+            or "deepseek-flash"
+        )
+        model = _build_chat_model(api_key, model_name=resolved_model)
     except ImportError as error:
         raise RuntimeError("请在项目虚拟环境中安装 langchain-openai。") from error
 
     provider = "DeepSeek"
-    model = ChatOpenAI(
-        model=os.getenv("DEEPSEEK_JOB_SEARCH_MODEL", "deepseek-flash"),
-        base_url="https://api.deepseek.com",
-        api_key=api_key,
-        extra_body={"thinking": {"type": "disabled"}},
-        timeout=_env_int("DEEPSEEK_TIMEOUT", 45, minimum=5),
-        max_retries=_env_int("DEEPSEEK_MAX_RETRIES", 2, minimum=0),
-    )
 
     resume_excerpt = (resume_text or "")[:18000]
     jd_raw = (getattr(job, "description", "") or "").strip()
@@ -206,5 +204,6 @@ def diagnose_job(resume_text: str, job, match=None, *, api_key=None) -> Diagnosi
         ],
         "生成单岗深度诊断",
         provider,
+        telemetry=telemetry,
     )
     return _verify_diagnosis(raw_diagnosis, resume_excerpt, has_full_jd)

@@ -311,3 +311,26 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 语法编译与既有单元测试通过；`tests/test_tracker_store.py`（于 `CHG-020` 补齐）完整覆盖增删改查、状态筛选与历史浏览记录。
+
+---
+
+## CHG-015 — 新增预算受限的多步自主检索闭环、Agent 执行轨迹与双模型路由 (`agent_trace.py`)
+
+- **提交类型**：`feat(agent)`
+- **变更原因**：
+  1. 此前仅在首轮 0 结果时改词重试 1 次，当首轮仅命中 1–2 条或局部城市过窄时不会进一步自主补救；同时界面缺少每一步 Agent 决策轨迹与模型调用次数/耗时统计。
+  2. 检索初筛与单岗深度诊断对模型能力要求不同，需要支持分别指定模型（如初筛用 `deepseek-flash`，深度诊断用 `deepseek-chat` 或 `deepseek-reasoner`）。
+- **改前 vs 改后**：
+  - **改前**：固定 1 次 0 结果重试；单一模型环境变量；无执行轨迹或调用统计对象。
+  - **改后**：
+    - 新增 `agent_trace.py`（`TraceStep`、`UsageStats`、`RunTelemetry`），线程安全记录规划、多源检索、自主决策与打分每一步的决策原因、工具参数、返回摘要、耗时和模型调用次数。
+    - `job_recommendation.py` 升级 `_fetch_ncss_with_refinement` 支持 `max_agent_steps`（1–3 步预算上限：Step 1 首轮检索 → Step 2 结果不足 3 条时自主调词补查 → Step 3 同城仍不足 3 条时自主扩围至全国并去重合并），新增 `_build_chat_model` 兼容 `reasoner` 模型参数。
+    - `job_coach.py` 接入 `DEEPSEEK_COACH_MODEL` 与可选 `model_name`、`telemetry` 参数。
+- **涉及文件**：
+  - `agent_trace.py`（新增）
+  - `job_recommendation.py`
+  - `job_coach.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译与现有全部 26 个单元测试回归通过；`tests/test_agent_v3.py`（于 `CHG-020` 补齐）验证 3 步自主扩展与 `RunTelemetry` 轨迹记录。
