@@ -292,3 +292,22 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 语法编译与既有单元测试回归通过；`tests/test_agent_v3.py`（于 `CHG-020` 补齐）覆盖薪资/时间格式化与参数透传。
+
+---
+
+## CHG-014 — 新增本地 SQLite 投递追踪看板与历史浏览持久化 (`tracker_store.py`)
+
+- **提交类型**：`feat(tracker)`
+- **变更原因**：
+  1. 原有会话状态仅保存在内存 `st.session_state`，刷新页面后收藏与投递进度全部丢失；原仓库 `.gitignore` 早已预留 `*.db` 忽略规则。
+- **改前 vs 改后**：
+  - **改前**：无本地持久化存储，无法跨会话保存心仪岗位、投递状态或识别历史已看过岗位。
+  - **改后**：基于 Python 标准库 `sqlite3` 新增 `tracker_store.py`（零新增三方依赖），提供短连接线程安全的 `TrackerStore`：
+    - 维护 `saved_jobs` 与 `seen_jobs` 两张本地表（默认 `resume_job_tracker.db`）。
+    - 支持收藏岗位、状态流转（`待投递`/`已投递`/`笔面试中`/`Offer`/`已归档`）、个人备注、保存单岗诊断 Markdown 报告、按状态筛选及历史浏览去重标记。
+- **涉及文件**：
+  - `tracker_store.py`（新增）
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译与既有单元测试通过；`tests/test_tracker_store.py`（于 `CHG-020` 补齐）完整覆盖增删改查、状态筛选与历史浏览记录。
