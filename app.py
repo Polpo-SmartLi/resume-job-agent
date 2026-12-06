@@ -9,7 +9,8 @@ from dotenv import load_dotenv
 import streamlit as st
 from pypdf.errors import PdfReadError
 
-from export_utils import export_results_csv, export_results_markdown
+from export_utils import export_diagnosis_markdown, export_results_csv, export_results_markdown
+from job_coach import diagnose_job
 from job_recommendation import recommend_jobs
 from resume_parser import extract_resume_from_file
 
@@ -262,7 +263,11 @@ if previous and previous[0] == resume_id:
         if not filtered_ranked:
             st.info(tr("当前筛选条件下没有匹配的岗位，可放宽筛选条件。", "No jobs match the current filters. Try relaxing them."))
 
+    diagnoses_store = st.session_state.setdefault("job_diagnoses", {})
     for job, match in filtered_ranked:
+        diag_key = (resume_id, job.url, job.title, job.company)
+        key_hash = sha256("|".join(diag_key).encode("utf-8")).hexdigest()[:12]
+        cached_diagnosis = diagnoses_store.get(diag_key)
         with st.container(border=True):
             header_col, score_col = st.columns([4, 1])
             with header_col:
@@ -277,7 +282,96 @@ if previous and previous[0] == resume_id:
                 st.caption(tr(f"待确认：{match.pending}", f"To verify: {match.pending}"))
             st.caption(tr(f"简历依据：{match.resume_evidence}", f"Résumé evidence: {match.resume_evidence}"))
             st.caption(tr(f"来源：{job.source}", f"Source: {source_names.get(job.source, job.source)}"))
-            st.link_button(tr(f"查看职位原文 · {job.title}", f"View posting · {job.title}"), job.url)
+            action_col1, action_col2 = st.columns(2)
+            with action_col1:
+                st.link_button(tr(f"查看职位原文 · {job.title}", f"View posting · {job.title}"), job.url)
+            with action_col2:
+                coach_label = (
+                    tr("重新生成深度诊断", "Refresh deep diagnosis")
+                    if cached_diagnosis is not None
+                    else tr("深度诊断与简历定制", "Deep diagnosis & tailoring")
+                )
+                if st.button(coach_label, key=f"coach_btn_{key_hash}"):
+                    try:
+                        with st.spinner(tr("正在生成单岗深度诊断、改写建议与面试题…", "Generating deep diagnosis, rewrites & interview prep…")):
+                            cached_diagnosis = diagnose_job(
+                                resume_text,
+                                job,
+                                match,
+                                api_key=st.session_state.get("deepseek_api_key"),
+                            )
+                    except RuntimeError as error:
+                        st.error(tr(str(error), f"Diagnosis failed. Details: {error}"))
+                    else:
+                        diagnoses_store[diag_key] = cached_diagnosis
+
+            if cached_diagnosis is not None:
+                diag = cached_diagnosis.diagnosis
+                with st.expander(tr("深度诊断与简历定制报告", "Deep Diagnosis & Tailoring Report"), expanded=True):
+                    for diag_warning in cached_diagnosis.warnings:
+                        st.warning(tr(diag_warning, f"Verification notice: {diag_warning}"))
+                    if diag.summary:
+                        st.info(diag.summary)
+                    tab_fit, tab_rewrite, tab_interview, tab_outreach = st.tabs([
+                        tr("优势与差距", "Strengths & Gaps"),
+                        tr("简历改写建议", "Résumé Rewrites"),
+                        tr("定向面试题", "Interview Prep"),
+                        tr("HR 开场白与导出", "Outreach & Export"),
+                    ])
+                    with tab_fit:
+                        st.markdown(f"**{tr('已命中优势（已核验原文）', 'Verified Strengths')}**")
+                        if not diag.strengths:
+                            st.caption(tr("暂无通过原文核验的优势条目。", "No verified strengths found."))
+                        for item in diag.strengths:
+                            st.write(f"- **{item.requirement}**：{item.explanation}")
+                            st.caption(tr(f"简历依据：{item.resume_evidence}", f"Résumé evidence: {item.resume_evidence}"))
+                        st.markdown(f"**{tr('差距与补救建议', 'Skill Gaps & Advice')}**")
+                        if not diag.gaps:
+                            st.caption(tr("暂未发现明显硬性差距。", "No major gaps identified."))
+                        severity_labels = {
+                            "high": tr("高优先级", "High"),
+                            "medium": tr("中优先级", "Medium"),
+                            "low": tr("低优先级", "Low"),
+                        }
+                        for item in diag.gaps:
+                            sev = severity_labels.get(item.severity, item.severity)
+                            st.write(f"- **[{sev}] {item.requirement}**：{item.action_advice}")
+                    with tab_rewrite:
+                        st.caption(tr(
+                            "仅基于你的真实简历原句做表达重构，严禁编造经历或量化数字。",
+                            "Rewrites are strictly grounded in your original résumé text without fabricated claims.",
+                        ))
+                        if not diag.rewrites:
+                            st.info(tr("暂无通过原文核验的改写建议。", "No verified rewrite suggestions available."))
+                        for idx, item in enumerate(diag.rewrites, start=1):
+                            st.markdown(f"**{idx}. {tr('简历原句', 'Original')}**")
+                            st.text(item.original_excerpt)
+                            st.markdown(f"**{tr('建议改写', 'Suggested rewrite')}**")
+                            st.success(item.suggested_rewrite)
+                            st.caption(tr(f"调整原因：{item.rationale}", f"Rationale: {item.rationale}"))
+                    with tab_interview:
+                        if not diag.interview_questions:
+                            st.caption(tr("暂无定向面试题。", "No interview questions generated."))
+                        for idx, item in enumerate(diag.interview_questions, start=1):
+                            st.write(f"**{idx}. {item.question}** · `{item.focus_area}`")
+                            st.write(tr(f"作答切入点：{item.answer_angle}", f"Answer angle: {item.answer_angle}"))
+                            if item.resume_evidence:
+                                st.caption(tr(f"关联简历经历：{item.resume_evidence}", f"Résumé reference: {item.resume_evidence}"))
+                    with tab_outreach:
+                        if diag.outreach_message_zh:
+                            st.markdown(f"**{tr('中文 HR 开场白', 'Chinese HR Outreach')}**")
+                            st.code(diag.outreach_message_zh, language=None)
+                        if diag.outreach_message_en:
+                            st.markdown(f"**{tr('英文 HR 开场白', 'English HR Outreach')}**")
+                            st.code(diag.outreach_message_en, language=None)
+                        st.download_button(
+                            tr("导出单岗诊断报告 (.md)", "Export diagnosis report (.md)"),
+                            data=export_diagnosis_markdown(job, match, cached_diagnosis, language=language),
+                            file_name=f"diagnosis_{key_hash}.md",
+                            mime="text/markdown",
+                            key=f"dl_diag_{key_hash}",
+                        )
+
             with st.expander(tr("职位描述", "Job description")):
                 st.text(job.description or tr("平台未提供可用的职位描述。", "No usable job description was provided."))
     if details:

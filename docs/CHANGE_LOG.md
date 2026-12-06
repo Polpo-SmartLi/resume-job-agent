@@ -229,3 +229,24 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 语法编译通过；`tests/test_export_utils.py`（于 `CHG-012` 补齐）覆盖单岗诊断报告双语导出格式。
+
+---
+
+## CHG-011 — 在 Streamlit 页面集成按需单岗深度诊断与简历定制交互面板
+
+- **提交类型**：`feat(ui)`
+- **变更原因**：
+  1. 需要将 `job_coach.diagnose_job` 与 `export_diagnosis_markdown` 接入双语主界面，让用户只针对感兴趣的岗位按需生成深度诊断，同时避免筛选条变动导致按钮 key 冲突。
+- **改前 vs 改后**：
+  - **改前**：每张岗位卡片仅有「查看职位原文」与「职位描述」折叠区。
+  - **改后**：
+    - `app.py` 为每张推荐卡片增加基于 `(resume_id, job.url, job.title, job.company)` 哈希的稳定唯一按钮「深度诊断与简历定制」（已生成后显示「重新生成深度诊断」），结果缓存在 `st.session_state["job_diagnoses"]`。
+    - 展开面板包含核验告警、总评及 4 个全量中/英双语标签页：`优势与差距`、`简历改写建议`（原文 vs 改写对比）、`定向面试题`、`HR 开场白与导出`（一键复制代码块 + Markdown 报告下载）。
+    - 同步更新 `README.md` 功能概览。
+- **涉及文件**：
+  - `app.py`
+  - `README.md`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译与 `AppTest.from_file('app.py')` 无异常检查（于 `CHG-012` 执行）。
