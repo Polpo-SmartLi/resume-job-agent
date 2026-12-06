@@ -9,6 +9,7 @@ Detailed rationale, before/after comparisons, and verification evidence are reco
 - **CHG-005**: Parallelized multi-source retrieval (`24365`, employer sites, regional boards, Guopin) via `ThreadPoolExecutor`, added thread-safe main-thread `progress_callback` reporting, batched LLM ranking (`batch_size=10`), and unified cross-source deduplication with global score sorting in `job_recommendation.py`.
 
 ### Added
+- **CHG-010**: Added `export_diagnosis_markdown` in `export_utils.py` to export bilingual single-job diagnosis, résumé rewrites, interview prep, and outreach drafts as Markdown.
 - **CHG-009**: Added grounded single-job coaching engine (`job_coach.py`: `diagnose_job`, `JobDiagnosis`, `DiagnosisResult`) generating JD strength/gap breakdowns, verbatim-verified résumé rewrite suggestions, tailored interview prep questions, and bilingual HR outreach drafts.
 - **CHG-007**: Added offline automated test suite under `tests/` (`18` passing tests covering multi-format résumé parsing, format-aware grounding, 24365/source security boundaries, parallel batched ranking, 1-step Agentic query refinement, and bilingual exports).
 - **CHG-006**: Export module (`export_utils.py`) supporting Markdown reports and UTF-8-SIG CSV exports; upgraded `app.py` with `.docx`/`.txt`/`.md` uploads, `.env` API key status detection, live `st.status` stage progress & elapsed timer, match score badges/bars, source/score/JD filters, and stale-options reminder.

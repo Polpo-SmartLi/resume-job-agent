@@ -212,3 +212,20 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 语法编译通过；`tests/test_job_coach.py`（于 `CHG-012` 补齐）验证完整诊断输出、编造条目拦截、PDF/空格容错校验与缺 JD 告警。
+
+---
+
+## CHG-010 — 新增单岗深度诊断报告 Markdown 导出 (`export_utils.py`)
+
+- **提交类型**：`feat(export)`
+- **变更原因**：
+  1. 用户完成单岗深度诊断后，需要将优势/差距拆解、简历改写前后对比、定向面试题及中英文 HR 开场白保存或分享给朋友协同修改。
+- **改前 vs 改后**：
+  - **改前**：`export_utils.py` 仅支持导出岗位列表级的 `export_results_markdown` 与 `export_results_csv`。
+  - **改后**：新增 `export_diagnosis_markdown(job, match, diagnosis_result, language="中文")`，支持中/英双语结构化输出目标岗位元信息、综合评估、核验提示、优势与差距、原文对照改写、面试题及中英开场白草稿。
+- **涉及文件**：
+  - `export_utils.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_export_utils.py`（于 `CHG-012` 补齐）覆盖单岗诊断报告双语导出格式。
