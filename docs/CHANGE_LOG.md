@@ -23,3 +23,24 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 本地 Python 3.14.3 `.venv` 成功安装 `requirements.txt` 与 `requirements-dev.txt` 全部依赖。
+
+---
+
+## CHG-002 — 支持多格式简历解析（DOCX / TXT / MD）与 PDF 扫描件诊断
+
+- **提交类型**：`feat(parser)`
+- **变更原因**：
+  1. 原有解析器仅支持带文本层的 `.pdf`，无法处理国内求职场景极常见的 `.docx` Word 简历（且很多中文 Word 简历把教育/实习经历放在表格里）以及 `.txt`/`.md` 文本简历。
+  2. 原实现遇到加密 PDF 或几乎无文本的扫描版 PDF 时缺少清晰诊断提示。
+- **改前 vs 改后**：
+  - **改前**：`resume_parser.py` 只有 `extract_resume_text(pdf_bytes)`，仅提取 PDF 文本层。
+  - **改后**：保留 `extract_resume_text` 向后兼容，新增 `ResumeExtraction` 数据类、`SUPPORTED_RESUME_EXTENSIONS` 与 `extract_resume_from_file(file_bytes, filename)`：
+    - `.pdf`：检测加密状态并尝试空密码解密，提取每页文本；当总非空白字符数 `< 80` 时输出低文本/可能为扫描件提示。
+    - `.docx`：按顺序提取正文段落与表格单元格内容，基于底层 `cell._tc` 去重合并单元格，避免信息重复或遗漏。
+    - `.txt` / `.md`：拦截包含 `\x00` 的伪装二进制文件，依次兼容 `utf-8-sig`、`utf-8`、`gb18030` 编码。
+- **涉及文件**：
+  - `resume_parser.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_resume_parser.py`（于 `CHG-007` 补齐）覆盖 `.pdf`、`.docx`（段落+表格+合并单元格）、`.txt`（UTF-8/GB18030）、`.md` 及异常格式场景。
