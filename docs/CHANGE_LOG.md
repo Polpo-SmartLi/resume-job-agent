@@ -113,3 +113,25 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 语法编译通过；`tests/test_recommendation_pipeline.py`（于 `CHG-007` 补齐）验证并行回调、>12 候选分批合并、跨源去重及全局排序。
+
+---
+
+## CHG-006 — 升级双语 Streamlit 交互体验与 Markdown / CSV 报告导出
+
+- **提交类型**：`feat(ui)`
+- **变更原因**：
+  1. 原页面仅支持上传 PDF、无 `.env` 自动加载与环境变量状态显示、搜索时只有静态旋转提示、没有展示模型已生成的 `score` 匹配度，也不支持对结果做筛选或导出留存。
+  2. 用户修改城市或补查勾选框但尚未重新搜索时，页面不会提示当前结果对应旧条件。
+- **改前 vs 改后**：
+  - **改前**：仅接受 `.pdf`；使用 `st.spinner` 静态等待；推荐卡片不展示匹配分数；无筛选条与导出按钮；`app.py` 不读取 `.env`。
+  - **改后**：
+    - 新增 `export_utils.py`，提供 `export_results_markdown` 与 `export_results_csv`（`utf-8-sig` 编码确保 Excel 打开中文不乱码）。
+    - `app.py` 启动加载 `.env` 并在「API 配置」中提示是否已检测到 `DEEPSEEK_API_KEY`；上传控件支持 `.pdf`、`.docx`、`.txt`、`.md` 并展示解析字符数及低文本警告。
+    - 用 `st.status` 接入主线程 `progress_callback` 分阶段进度与总耗时；结果区新增来源多选、最低匹配分滑块、仅看完整 JD 筛选及一键导出按钮，每张推荐卡片以边框容器呈现 `匹配度 X/100` 与进度条；保留全量中/英双语支持。
+- **涉及文件**：
+  - `export_utils.py`（新增）
+  - `app.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译与 Streamlit 无头健康检查通过；`tests/test_export_utils.py`（于 `CHG-007` 补齐）覆盖双语 Markdown 与 CSV 导出格式。
