@@ -44,3 +44,26 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 语法编译通过；`tests/test_resume_parser.py`（于 `CHG-007` 补齐）覆盖 `.pdf`、`.docx`（段落+表格+合并单元格）、`.txt`（UTF-8/GB18030）、`.md` 及异常格式场景。
+
+---
+
+## CHG-003 — 升级格式容错的严格原文校验（防 PDF 换行与 Markdown 误杀）
+
+- **提交类型**：`fix(grounding)`
+- **变更原因**：
+  1. 原有 `normalize_evidence` 与 `company_jobs.ground` 仅做空格折叠子串匹配，遇到 PDF 跨行断词、中英文之间多余/缺失空格、全半角标点差异，或企业抓取页面中的 Markdown 粗体/链接/列表标记时，会直接判为“未通过原文校验”，导致大量真实匹配的岗位被误杀。
+  2. 原校验也没有最低有效字符数限制，极短单字或纯符号有偶然命中的风险。
+- **改前 vs 改后**：
+  - **改前**：`job_recommendation.py` 与 `company_jobs.py` 各自实现简单的 `" ".join(text.split())` 子串包含判断。
+  - **改后**：抽取统一模块 `text_grounding.py`（提供 `PreparedText`、`normalize_evidence`、`strip_markdown_noise`、`compact_for_matching`、`is_grounded`）：
+    - 先保留精确规范化子串检查，再通过去除 Markdown 标记（`[label](url)`、`#`、`**`、列表符号）、统一中英文常见标点及消融 CJK 相邻空白的严格原文比对。
+    - 强制要求至少 2 个有效字母/数字/汉字字符（`min_chars=2`），绝不放行模型编造或泛化改写内容。
+    - `job_recommendation.py` 与 `company_jobs.py` 统一复用 `is_grounded`，并保持 `normalize_evidence` 向后兼容导出。
+- **涉及文件**：
+  - `text_grounding.py`（新增）
+  - `job_recommendation.py`
+  - `company_jobs.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_grounding.py`（于 `CHG-007` 补齐）验证 PDF 换行、中英空格、Markdown 链接/加粗及编造引文拦截。

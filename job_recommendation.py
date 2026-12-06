@@ -1,12 +1,12 @@
 import os
 import re
-import unicodedata
 
 from pydantic import BaseModel, Field
 
 from additional_sources import NATIONAL_SOURCE, regional_source, search_platform
 from company_jobs import CareerSiteSelection, CompanyJobs, CompanyShortlist, search_company_jobs
 from ncss_jobs import search_ncss
+from text_grounding import PreparedText, is_grounded, normalize_evidence
 
 
 class CareerDirection(BaseModel):
@@ -38,10 +38,6 @@ class Match(BaseModel):
 
 class Rankings(BaseModel):
     matches: list[Match] = Field(max_length=28)
-
-
-def normalize_evidence(text):
-    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
 def describe_model_error(error, provider):
@@ -95,14 +91,18 @@ def rank_candidates(model, candidates, resume_text, normalized_resume, provider,
     except RuntimeError as error:
         return [], [(job, "本次未完成模型评估") for job in candidates], str(error)
 
+    prepared_resume = (
+        normalized_resume
+        if isinstance(normalized_resume, PreparedText)
+        else PreparedText.from_source(resume_text)
+    )
     results = []
     seen = set()
     returned = set()
     for match in sorted(rankings.matches, key=lambda result: result.score, reverse=True):
-        evidence = normalize_evidence(match.resume_evidence)
         number = match.job_number
         returned.add(number)
-        if not evidence or evidence not in normalized_resume or number in seen or not 1 <= number <= len(candidates):
+        if not is_grounded(match.resume_evidence, prepared_resume) or number in seen or not 1 <= number <= len(candidates):
             continue
         seen.add(number)
         results.append((candidates[number - 1], match))
@@ -150,15 +150,14 @@ def recommend_jobs(resume_text, city, *, api_key=None, include_company_sites=Fal
         ("human", f"意向城市：{city or '未填写'}\n简历：\n{resume_text}"),
     ], "生成岗位搜索词", provider)
 
-    normalized_resume = normalize_evidence(resume_text)
+    prepared_resume = PreparedText.from_source(resume_text)
     roles = clean_roles(plan.roles)
     careers = {}
     for career in plan.careers:
         title = normalize_evidence(career.title)
         if not title or not career.reason.strip():
             continue
-        evidence = normalize_evidence(career.resume_evidence)
-        if evidence and evidence in normalized_resume:
+        if is_grounded(career.resume_evidence, prepared_resume):
             careers[title] = career
         else:
             careers.setdefault(title, career.model_copy(update={"resume_evidence": ""}))
@@ -282,7 +281,7 @@ def recommend_jobs(resume_text, city, *, api_key=None, include_company_sites=Fal
     details = []
     # Keep the employer batch independent of the number of jobs from public boards.
     for candidates, stage in ((company_postings, "企业招聘站岗位匹配"), (list(unique.values()), "招聘平台岗位匹配")):
-        matched, evaluated, warning = rank_candidates(model, candidates, resume_text, normalized_resume, provider, stage)
+        matched, evaluated, warning = rank_candidates(model, candidates, resume_text, prepared_resume, provider, stage)
         results.extend(matched)
         details.extend(evaluated)
         if warning:

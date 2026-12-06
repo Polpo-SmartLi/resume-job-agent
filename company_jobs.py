@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from deepseek_web import fetch_markdown, search_companies
 from ncss_jobs import Posting
+from text_grounding import is_grounded
 
 
 class CompanyShortlist(BaseModel):
@@ -41,8 +42,7 @@ def public_url(url):
 
 
 def ground(text, original):
-    compact = " ".join(text.split())
-    return bool(compact and compact.casefold() in " ".join(original.split()).casefold())
+    return is_grounded(text, original, min_chars=2)
 
 
 def search_company_jobs(companies, roles, cities, key, select_sites, extract):
