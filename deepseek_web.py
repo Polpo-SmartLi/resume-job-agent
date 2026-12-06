@@ -3,7 +3,9 @@
 import json
 import time
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+
+from http_ssl import get_ssl_context
 
 
 API_BASE = "https://api.deepseek.com/v1/tools"
@@ -22,7 +24,7 @@ def request_tool(tool, fields, key, retries=2):
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         method="POST",
     )
-    opener = build_opener(NoRedirect())
+    opener = build_opener(NoRedirect(), HTTPSHandler(context=get_ssl_context()))
     for attempt in range(retries + 1):
         try:
             with opener.open(request, timeout=12) as response:

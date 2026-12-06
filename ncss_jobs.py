@@ -11,6 +11,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from http_ssl import get_ssl_context, is_ssl_cert_error
+
 BASE = "https://www.ncss.cn"
 JOB_INDEX = f"{BASE}/student/jobs/index.html"
 LIST_PATH = "/student/jobs/jobslist/ajax/"
@@ -45,7 +47,7 @@ def get(path, params=None, retries=2):
     })
     for attempt in range(retries + 1):
         try:
-            with urlopen(request, timeout=10) as response:
+            with urlopen(request, timeout=10, context=get_ssl_context()) as response:
                 return response.read(2_000_000).decode("utf-8-sig")
         except HTTPError as error:
             if error.code in _RETRY_STATUS_CODES and attempt < retries:
@@ -164,6 +166,7 @@ def search_ncss_with_warnings(keywords, cities):
     warnings = [area_warning] if area_warning else []
     groups = []
     failures = 0
+    last_error = None
     for term in keywords:
         try:
             params = {**LIST_DEFAULTS, "jobName": term, "areaCode": area, "offset": "1", "limit": "10"}
@@ -171,9 +174,12 @@ def search_ncss_with_warnings(keywords, cities):
             if payload.get("flag") is not True or not isinstance(payload.get("data", {}).get("list"), list):
                 raise ValueError("Invalid 24365 listing response")
             groups.append(payload["data"]["list"])
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError) as error:
+            last_error = error
             failures += 1
     if not groups:
+        if is_ssl_cert_error(last_error):
+            raise RuntimeError("24365 职位接口 TLS/SSL 证书校验失败，请检查本机根证书或代理配置。")
         raise RuntimeError("24365 职位接口暂时不可用，请稍后重试。")
 
     # Keep each search direction represented before fetching details.

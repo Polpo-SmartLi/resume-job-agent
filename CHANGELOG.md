@@ -17,4 +17,5 @@ Detailed rationale, before/after comparisons, and verification evidence are reco
 - **CHG-001**: Added `.DS_Store`, `.pytest_cache/`, and `*.egg-info/` ignore rules in `.gitignore`.
 
 ### Fixed
+- **CHG-008**: Added `http_ssl.py` (`certifi`/`truststore` CA bundle fallback) and wired it into `ncss_jobs.py` and `deepseek_web.py` to fix macOS Python 3.14 `SSL: CERTIFICATE_VERIFY_FAILED` errors on `urllib` requests; refined `SearchPlan` keyword prompt in `job_recommendation.py` for higher 24365 title-match recall, and added `tests/test_http_ssl.py` (`22` total tests passing).
 - **CHG-003**: Format-aware strict verbatim grounding (`text_grounding.py`) so PDF line-wraps, CJK-ASCII spacing, punctuation variants, and Markdown syntax (`**bold**`, `[label](url)`, bullets) no longer cause false rejections in `job_recommendation.py` and `company_jobs.py` while blocking fabricated or trivially short matches.

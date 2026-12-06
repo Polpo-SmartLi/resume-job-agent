@@ -164,3 +164,31 @@
 - **验证方式**：
   - `./.venv/bin/python -m py_compile *.py tests/*.py` 退出码 0；
   - `./.venv/bin/pytest -v` 实测 `18 passed`（0 failed, 0 errors）。
+
+---
+
+## CHG-008 — 修复 macOS Python 3.14 标准库 urllib SSL 根证书缺失并优化 24365 关键词粒度
+
+- **提交类型**：`fix(net)`
+- **变更原因**（Safari 实测反馈定位）：
+  1. 在 Safari 实测 Case 1 时，`ChatOpenAI`（底层使用 `httpx` + `certifi`）成功生成了职业方向和查询词，但 `ncss_jobs.py`（24365）与 `deepseek_web.py`（国聘、地方公共招聘、企业招聘站）均使用标准库 `urllib.request`。在未运行 `Install Certificates.command` 的 macOS 官方 Python 3.14 环境下，标准库默认 `cafile=None`，导致所有 `urllib` 请求触发 `SSL: CERTIFICATE_VERIFY_FAILED` 并报错不可用/查询失败。
+  2. 此外，模型生成的 `Python 后端`、`LLM Agent`、`FastAPI` 等带空格复合词在 24365 职位标题子串匹配中命中率偏低，而拆为 `Python`、`后端`、`大模型` 等核心词可稳定命中在招岗位。
+- **改前 vs 改后**：
+  - **改前**：`ncss_jobs.get` 与 `deepseek_web.request_tool` 直接调用 `urlopen` / `build_opener(NoRedirect())` 使用缺少根证书的默认 SSL 上下文，且不区分 TLS 证书故障提示；`SearchPlan` 容易输出带空格复合词。
+  - **改后**：
+    - 新增 `http_ssl.py`（`get_ssl_context`、`is_ssl_cert_error`）：保留 `SSL_CERT_FILE`/`SSL_CERT_DIR` 优先权，系统默认路径缺失时自动回退到 `certifi` 根证书（再兜底 `truststore`）。
+    - `ncss_jobs.py` 与 `deepseek_web.py` 统一接入 `get_ssl_context()`（`deepseek_web` 保持 `NoRedirect` + `HTTPSHandler` 组合），并在 24365 遇到证书失败时给出明确 TLS 提示。
+    - `job_recommendation.py` 优化 `SearchPlan` 提示词，优先生成适合中文招聘网站标题子串匹配的简短核心词。
+    - 新增 `tests/test_http_ssl.py`（4 个单元测试）。
+- **涉及文件**：
+  - `http_ssl.py`（新增）
+  - `ncss_jobs.py`
+  - `deepseek_web.py`
+  - `job_recommendation.py`
+  - `tests/test_http_ssl.py`（新增）
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - `./.venv/bin/python -m py_compile *.py tests/*.py` 退出码 `0`；
+  - `./.venv/bin/pytest -v` 实测 `22 passed`（0 failed, 0 errors）；
+  - 实时调用 `ncss_jobs.search_ncss_with_warnings(["Python"], ["上海"])` 返回 `4` 条在招职位（`failed=0`），`deepseek_web` TLS 握手正常完成（返回预期 `HTTP 401` 而非证书错误）。
