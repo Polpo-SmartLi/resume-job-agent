@@ -353,3 +353,22 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 语法编译通过；`tests/test_agent_v3.py`（于 `CHG-020` 补齐）验证横向对比原文校验与限定上下文多轮问答。
+
+---
+
+## CHG-017 — 新增定制版简历一键生成与导出 (`resume_tailor.py`)
+
+- **提交类型**：`feat(tailor)`
+- **变更原因**：
+  1. 第二轮虽已给出原文对照的简历改写建议，但用户仍需手动回填到简历文件；直接让用户勾选采纳的真实改写条目并一键导出成品 `.docx`/`.md` 可显著缩短投递闭环。
+- **改前 vs 改后**：
+  - **改前**：仅展示改写建议文本，无自动回填与定制版文档导出。
+  - **改后**：新增 `resume_tailor.py`，提供：
+    - `apply_verified_rewrites`：支持精确子串及 PDF 换行/空白容错的单次精准替换，不修改未勾选段落。
+    - `build_tailored_resume_markdown` 与 `build_tailored_resume_docx`：生成保留标题与列表结构的定制版 `.md` 与 `.docx` 字节流。
+- **涉及文件**：
+  - `resume_tailor.py`（新增）
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_agent_v3.py` 与 `evals/run_eval.py`（于 `CHG-019`/`CHG-020` 补齐）验证替换保真度与 `.docx` 往返解析。
