@@ -1,0 +1,166 @@
+# 项目变更详细台账 (Change Log)
+
+本文件记录 `resume-job-agent` 在协作改进过程中的每一次原子变更，配合根目录 [CHANGELOG.md](../CHANGELOG.md) 与 Conventional Commits 提交历史使用，确保每一项修改原因清晰、前后可对比、验证可追溯。
+
+---
+
+## CHG-001 — 建立跨平台工程基线、环境变量模板与三层变更记录体系
+
+- **提交类型**：`chore(project)`
+- **变更原因**：
+  1. 原仓库仅提供 Windows PowerShell 启动方式与单一 `requirements.txt`，缺少 macOS/Linux 指引、`.env.example` 模板及测试依赖定义。
+  2. 缺少规范的变更台账，不利于多人协作 Review 每一处演进。
+- **改前 vs 改后**：
+  - **改前**：仅有 Windows 启动说明，缺少 `.env.example`、`requirements-dev.txt` 及 `.DS_Store`/`.pytest_cache/` 忽略规则；无变更记录文件。
+  - **改后**：补充 macOS/Linux/Windows 全平台启动命令与测试指令；新增 `.env.example`（含 `DEEPSEEK_API_KEY`、`DEEPSEEK_JOB_SEARCH_MODEL`、`DEEPSEEK_TIMEOUT`、`DEEPSEEK_MAX_RETRIES`）；固定 `python-docx==1.2.0` 与 `python-dotenv==1.2.4` 依赖并新增 `requirements-dev.txt`（`pytest==9.2.0`）；建立 `CHANGELOG.md` 与 `docs/CHANGE_LOG.md`。
+- **涉及文件**：
+  - `.gitignore`
+  - `.env.example`
+  - `requirements.txt`
+  - `requirements-dev.txt`
+  - `README.md`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 本地 Python 3.14.3 `.venv` 成功安装 `requirements.txt` 与 `requirements-dev.txt` 全部依赖。
+
+---
+
+## CHG-002 — 支持多格式简历解析（DOCX / TXT / MD）与 PDF 扫描件诊断
+
+- **提交类型**：`feat(parser)`
+- **变更原因**：
+  1. 原有解析器仅支持带文本层的 `.pdf`，无法处理国内求职场景极常见的 `.docx` Word 简历（且很多中文 Word 简历把教育/实习经历放在表格里）以及 `.txt`/`.md` 文本简历。
+  2. 原实现遇到加密 PDF 或几乎无文本的扫描版 PDF 时缺少清晰诊断提示。
+- **改前 vs 改后**：
+  - **改前**：`resume_parser.py` 只有 `extract_resume_text(pdf_bytes)`，仅提取 PDF 文本层。
+  - **改后**：保留 `extract_resume_text` 向后兼容，新增 `ResumeExtraction` 数据类、`SUPPORTED_RESUME_EXTENSIONS` 与 `extract_resume_from_file(file_bytes, filename)`：
+    - `.pdf`：检测加密状态并尝试空密码解密，提取每页文本；当总非空白字符数 `< 80` 时输出低文本/可能为扫描件提示。
+    - `.docx`：按顺序提取正文段落与表格单元格内容，基于底层 `cell._tc` 去重合并单元格，避免信息重复或遗漏。
+    - `.txt` / `.md`：拦截包含 `\x00` 的伪装二进制文件，依次兼容 `utf-8-sig`、`utf-8`、`gb18030` 编码。
+- **涉及文件**：
+  - `resume_parser.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_resume_parser.py`（于 `CHG-007` 补齐）覆盖 `.pdf`、`.docx`（段落+表格+合并单元格）、`.txt`（UTF-8/GB18030）、`.md` 及异常格式场景。
+
+---
+
+## CHG-003 — 升级格式容错的严格原文校验（防 PDF 换行与 Markdown 误杀）
+
+- **提交类型**：`fix(grounding)`
+- **变更原因**：
+  1. 原有 `normalize_evidence` 与 `company_jobs.ground` 仅做空格折叠子串匹配，遇到 PDF 跨行断词、中英文之间多余/缺失空格、全半角标点差异，或企业抓取页面中的 Markdown 粗体/链接/列表标记时，会直接判为“未通过原文校验”，导致大量真实匹配的岗位被误杀。
+  2. 原校验也没有最低有效字符数限制，极短单字或纯符号有偶然命中的风险。
+- **改前 vs 改后**：
+  - **改前**：`job_recommendation.py` 与 `company_jobs.py` 各自实现简单的 `" ".join(text.split())` 子串包含判断。
+  - **改后**：抽取统一模块 `text_grounding.py`（提供 `PreparedText`、`normalize_evidence`、`strip_markdown_noise`、`compact_for_matching`、`is_grounded`）：
+    - 先保留精确规范化子串检查，再通过去除 Markdown 标记（`[label](url)`、`#`、`**`、列表符号）、统一中英文常见标点及消融 CJK 相邻空白的严格原文比对。
+    - 强制要求至少 2 个有效字母/数字/汉字字符（`min_chars=2`），绝不放行模型编造或泛化改写内容。
+    - `job_recommendation.py` 与 `company_jobs.py` 统一复用 `is_grounded`，并保持 `normalize_evidence` 向后兼容导出。
+- **涉及文件**：
+  - `text_grounding.py`（新增）
+  - `job_recommendation.py`
+  - `company_jobs.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_grounding.py`（于 `CHG-007` 补齐）验证 PDF 换行、中英空格、Markdown 链接/加粗及编造引文拦截。
+
+---
+
+## CHG-004 — 增强网络重试、24365 城市软降级与首轮零结果自动改词 Agent 闭环
+
+- **提交类型**：`feat(agent)`
+- **变更原因**：
+  1. 原有 `ncss_jobs.get` 与 `deepseek_web.request_tool` 无任何重试与 `User-Agent`，遇偶发网络抖动或 429/5xx 即直接报错丢结果。
+  2. 原 `ncss_jobs.resolve_area` 若未匹配到城市字典会直接抛出 `RuntimeError` 中断 24365 全部搜索；且 `ChatOpenAI` 固定 `timeout=30, max_retries=0` 且不加载 `.env`。
+  3. 当简历提取的首轮冷门搜索词在 24365 搜不到职位时，缺乏自动放宽检索词的重试机制。
+- **改前 vs 改后**：
+  - **改前**：单次请求无重试；地区词未命中直接阻断 24365 检索；首轮 0 结果直接结束；`.env` 需手动导出。
+  - **改后**：
+    - `ncss_jobs.py` 增加 `User-Agent` 与 HTTP 429/5xx 及超时指数退避重试（默认最多重试 2 次）；新增 `resolve_area_optional` 与 `search_ncss_with_warnings`，城市未命中时软降级为不限城市检索并返回明确提示（保留 `resolve_area` 与 `search_ncss` 兼容接口）。
+    - `deepseek_web.py` 的 `request_tool` 保留 `NoRedirect` 安全边界并增加瞬断重试。
+    - `job_recommendation.py` 自动加载 `.env`（`load_dotenv(override=False)`），支持 `DEEPSEEK_TIMEOUT`（默认 45s）与 `DEEPSEEK_MAX_RETRIES`（默认 2）；新增 `RefinedQueries` 与 `_fetch_ncss_with_refinement`，在 24365 接口正常但首轮返回 0 个岗位时自动调整通用搜索词重试 1 次并追加透明提示。
+- **涉及文件**：
+  - `ncss_jobs.py`
+  - `deepseek_web.py`
+  - `job_recommendation.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_ncss_and_sources.py` 与 `tests/test_recommendation_pipeline.py`（于 `CHG-007` 补齐）验证城市软降级与首轮零结果自动改词闭环。
+
+---
+
+## CHG-005 — 多源并行检索、分批匹配防超时、跨平台去重与全局评分排序
+
+- **提交类型**：`perf(pipeline)`
+- **变更原因**：
+  1. 原流程按 24365 → 企业官网 → 地方公共招聘 → 国聘严格串行抓取，多选渠道时总耗时线性累加。
+  2. 原 `rank_candidates` 把所有候选 JD 一次性塞入单次 DeepSeek 请求，候选数多时极易超时并导致整批岗位全部变为“未完成模型评估”；同时企业官网与平台岗位分开排序，导致展示顺序割裂且可能出现跨平台重复岗位。
+  3. 原入口 `recommend_jobs` 无阶段进度回调，前端只能显示静态旋转等待。
+- **改前 vs 改后**：
+  - **改前**：串行抓取各渠道；企业岗位与平台岗位分两组独立排序且未跨组去重；单次请求评估全部候选；无进度回调。
+  - **改后**：
+    - 使用 `ThreadPoolExecutor` + `as_completed` 并行抓取所有启用渠道，并在**主线程**安全调用可选 `progress_callback(stage_key, message)`（避免 Streamlit 子线程上下文错误）。
+    - 跨所有来源按 `(company, title, location)` 统一去重，优先保留描述更完整的记录。
+    - `rank_candidates` 支持按 `batch_size=10` 自动分批并发评估，单批异常不影响其他批次，最终将所有匹配项按 `(score, has_description)` 降序全局排序。
+- **涉及文件**：
+  - `job_recommendation.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_recommendation_pipeline.py`（于 `CHG-007` 补齐）验证并行回调、>12 候选分批合并、跨源去重及全局排序。
+
+---
+
+## CHG-006 — 升级双语 Streamlit 交互体验与 Markdown / CSV 报告导出
+
+- **提交类型**：`feat(ui)`
+- **变更原因**：
+  1. 原页面仅支持上传 PDF、无 `.env` 自动加载与环境变量状态显示、搜索时只有静态旋转提示、没有展示模型已生成的 `score` 匹配度，也不支持对结果做筛选或导出留存。
+  2. 用户修改城市或补查勾选框但尚未重新搜索时，页面不会提示当前结果对应旧条件。
+- **改前 vs 改后**：
+  - **改前**：仅接受 `.pdf`；使用 `st.spinner` 静态等待；推荐卡片不展示匹配分数；无筛选条与导出按钮；`app.py` 不读取 `.env`。
+  - **改后**：
+    - 新增 `export_utils.py`，提供 `export_results_markdown` 与 `export_results_csv`（`utf-8-sig` 编码确保 Excel 打开中文不乱码）。
+    - `app.py` 启动加载 `.env` 并在「API 配置」中提示是否已检测到 `DEEPSEEK_API_KEY`；上传控件支持 `.pdf`、`.docx`、`.txt`、`.md` 并展示解析字符数及低文本警告。
+    - 用 `st.status` 接入主线程 `progress_callback` 分阶段进度与总耗时；结果区新增来源多选、最低匹配分滑块、仅看完整 JD 筛选及一键导出按钮，每张推荐卡片以边框容器呈现 `匹配度 X/100` 与进度条；保留全量中/英双语支持。
+- **涉及文件**：
+  - `export_utils.py`（新增）
+  - `app.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译与 Streamlit 无头健康检查通过；`tests/test_export_utils.py`（于 `CHG-007` 补齐）覆盖双语 Markdown 与 CSV 导出格式。
+
+---
+
+## CHG-007 — 建立离线自动化单元测试与流水线回归测试套件 (`tests/`)
+
+- **提交类型**：`test(suite)`
+- **变更原因**：
+  1. 原仓库没有任何自动化测试，修改解析、原文校验、去重排序或抓取边界时缺少回归保障。
+- **改前 vs 改后**：
+  - **改前**：无 `tests/` 目录与测试脚本。
+  - **改后**：新增 `tests/` 离线测试套件，无需外部 API Key 或网络请求即可完整回归核心链路：
+    - `tests/conftest.py`：注入仓库根目录到 `sys.path`。
+    - `tests/test_resume_parser.py`：验证 `.txt`（UTF-8/GB18030）、`.md`、`.docx`（段落+合并单元格表格）、低文本扫描 PDF 告警、加密 PDF 拦截及不支持格式报错。
+    - `tests/test_grounding.py`：验证 PDF 换行、中英空格、全半角标点、Markdown 标记容错以及编造/空串/单字拒绝。
+    - `tests/test_ncss_and_sources.py`：验证 24365 城市软降级、JD HTML 解析、地方站点别名、`public_url` 安全校验及 `postings_from_pages` 外链过滤。
+    - `tests/test_recommendation_pipeline.py`：Mock 模型与接口，验证主线程进度回调、首轮 0 结果 1 步改词闭环、>12 岗位分批打分合并、跨来源去重与全局排序。
+    - `tests/test_export_utils.py`：验证中/英双语 Markdown 报告与 UTF-8-SIG CSV 转义输出。
+- **涉及文件**：
+  - `tests/conftest.py`
+  - `tests/test_resume_parser.py`
+  - `tests/test_grounding.py`
+  - `tests/test_ncss_and_sources.py`
+  - `tests/test_recommendation_pipeline.py`
+  - `tests/test_export_utils.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - `./.venv/bin/python -m py_compile *.py tests/*.py` 退出码 0；
+  - `./.venv/bin/pytest -v` 实测 `18 passed`（0 failed, 0 errors）。

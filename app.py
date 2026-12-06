@@ -1,13 +1,19 @@
+import os
 import re
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from hashlib import sha256
 
+from dotenv import load_dotenv
 import streamlit as st
 from pypdf.errors import PdfReadError
 
+from export_utils import export_results_csv, export_results_markdown
 from job_recommendation import recommend_jobs
-from resume_parser import extract_resume_text
+from resume_parser import extract_resume_from_file
+
+load_dotenv(override=False)
 
 language = st.radio("语言 / Language", ["中文", "English"], horizontal=True, key="ui_language")
 
@@ -32,10 +38,14 @@ city_names = {
 }
 
 st.title(tr("求职投递助手", "Job Search Assistant"))
-resume = st.file_uploader(tr("上传原始简历", "Upload your résumé"), type=["pdf"], key="resume_upload")
+resume = st.file_uploader(
+    tr("上传原始简历（支持 PDF / DOCX / TXT / MD）", "Upload your résumé (PDF / DOCX / TXT / MD)"),
+    type=["pdf", "docx", "txt", "md"],
+    key="resume_upload",
+)
 
 if resume is None:
-    st.info(tr("请先上传一份 PDF 简历。", "Upload a PDF résumé to get started."))
+    st.info(tr("请先上传一份简历文件（支持 PDF、DOCX、TXT 或 Markdown）。", "Upload a résumé file (PDF, DOCX, TXT, or Markdown) to get started."))
     st.stop()
 
 st.success(tr(f"已选择简历：{resume.name}", f"Selected résumé: {resume.name}"))
@@ -44,20 +54,31 @@ resume_bytes = resume.getvalue()
 resume_text = ""
 
 try:
-    resume_text = extract_resume_text(resume_bytes)
-except (PdfReadError, OSError, ValueError):
-    st.warning(tr("无法读取这份 PDF 的文字。请换一份可以复制文字的 PDF。", "The PDF text could not be read. Upload a PDF with selectable text."))
+    extraction = extract_resume_from_file(resume_bytes, resume.name)
+    resume_text = extraction.text
+except (PdfReadError, OSError, ValueError) as error:
+    st.warning(tr(f"无法读取这份简历文件：{error}", f"Could not read this résumé file: {error}"))
 else:
     if resume_text:
-        st.success(tr(f"已读取简历文字，共 {len(resume_text)} 个字符。", f"Extracted {len(resume_text)} characters from the résumé."))
+        st.success(tr(
+            f"已读取 {extraction.file_type.upper()} 简历文字，共 {len(resume_text)} 个字符。",
+            f"Extracted {len(resume_text)} characters from the {extraction.file_type.upper()} résumé.",
+        ))
+        for parse_warning in extraction.warnings:
+            st.warning(tr(parse_warning, "Low extracted text volume; verify content if this is a scanned file."))
     else:
-        st.info(tr("没有提取到文字，可能是扫描版 PDF。请上传带文本层的 PDF。", "No text was found. If this is a scan, upload a PDF with a text layer."))
+        st.info(tr(
+            "没有提取到文字。如果是扫描版 PDF，请上传带文本层的 PDF 或 DOCX/TXT 文件。",
+            "No text was found. If this is a scanned PDF, upload a PDF with selectable text or a DOCX/TXT file.",
+        ))
 
 st.subheader(tr("根据简历找岗位", "Find jobs from your résumé"))
 with st.expander(tr("API 配置", "API settings")):
-    st.caption(tr("密钥仅用于当前网页会话，关闭会话后需要重新填写。", "Your key is saved for this session. Enter it again after closing the session."))
+    st.caption(tr("密钥仅用于当前网页会话，关闭会话后需要重新填写；也可通过项目根目录 .env 配置 DEEPSEEK_API_KEY。", "Your key is saved for this session, or you can configure DEEPSEEK_API_KEY in .env."))
     if st.session_state.get("deepseek_api_key"):
         st.success(tr("已保存当前会话的 DeepSeek 密钥。", "The DeepSeek key is saved for this session."))
+    elif os.getenv("DEEPSEEK_API_KEY"):
+        st.info(tr("已检测到环境变量 DEEPSEEK_API_KEY（也可在下方填写临时会话密钥以覆盖）。", "Detected DEEPSEEK_API_KEY in environment (you can override it for this session below)."))
     with st.form("job_api_config", clear_on_submit=True):
         api_key = st.text_input(tr("DeepSeek API 密钥", "DeepSeek API key"), type="password", key="api_key_input")
         save_config = st.form_submit_button(tr("保存配置", "Save settings"))
@@ -93,27 +114,62 @@ with st.form("resume_job_search"):
     search_clicked = st.form_submit_button(tr("搜索在招岗位", "Search open jobs"), disabled=not resume_text)
 
 resume_id = sha256(resume_bytes).hexdigest()
+search_signature = (
+    resume_id,
+    city.strip(),
+    regional_sites and bool(city),
+    guopin,
+    company_sites or bool(target_text.strip()),
+    target_text.strip(),
+)
+
 if search_clicked and city_choice == "自定义城市" and not city:
     st.warning(tr("请输入自定义城市，或选择不限城市。", "Enter a city or select Any city."))
 elif search_clicked:
     st.session_state.pop("resume_job_results", None)
+    started_at = time.perf_counter()
+    stage_english = {
+        "plan": "Analyzing résumé and generating career directions & queries...",
+        "fetch": "Fetching enabled job sources in parallel...",
+        "source_done": "Completed one job source retrieval.",
+        "rank": "Deduplicating and scoring candidate jobs in batches...",
+        "done": "Matching finished.",
+    }
     try:
-        with st.spinner(tr("正在查询岗位并匹配简历…", "Searching and matching jobs…")):
+        with st.status(tr("正在查询岗位并匹配简历…", "Searching and matching jobs…"), expanded=True) as status:
+            def on_progress(stage_key, message):
+                status.write(tr(message, stage_english.get(stage_key, message)))
+
             result = recommend_jobs(
-                resume_text, city.strip(), api_key=st.session_state.get("deepseek_api_key"),
+                resume_text,
+                city.strip(),
+                api_key=st.session_state.get("deepseek_api_key"),
                 include_company_sites=company_sites or bool(target_text.strip()),
                 target_companies=re.split(r"[、，,；;]+", target_text),
-                include_regional=regional_sites and bool(city), include_guopin=guopin,
+                include_regional=regional_sites and bool(city),
+                include_guopin=guopin,
+                progress_callback=on_progress,
+            )
+            elapsed = time.perf_counter() - started_at
+            status.update(
+                label=tr(f"检索与匹配完成（耗时 {elapsed:.1f} 秒）", f"Search & matching complete ({elapsed:.1f}s)"),
+                state="complete",
+                expanded=False,
             )
     except RuntimeError as error:
         st.error(tr(str(error), f"Search failed. Details: {error}"))
     else:
-        st.session_state.resume_job_results = (resume_id, city.strip(), datetime.now(timezone.utc), result)
+        st.session_state.resume_job_results = (resume_id, city.strip(), datetime.now(timezone.utc), result, search_signature)
 
 previous = st.session_state.get("resume_job_results")
 if previous and previous[0] == resume_id:
-    _, searched_city, fetched_at, result = previous
+    _, searched_city, fetched_at, result, searched_signature = previous
     careers, roles, failed, ranked, details, warning, company_visits = result
+    if searched_signature != search_signature:
+        st.info(tr(
+            "当前搜索选项已调整，下方展示的是上一次查询结果；点击「搜索在招岗位」可按新条件刷新。",
+            "Search options changed since this result was generated. Click Search open jobs to refresh.",
+        ))
     if language == "English":
         st.caption("Résumé quotations, job postings, and model-generated content retain their original language.")
     st.subheader(tr("与简历相关的职业", "Career directions"))
@@ -155,18 +211,75 @@ if previous and previous[0] == resume_id:
             st.warning(tr(notice, f"Search notice: {notice}"))
     if not ranked and not warning:
         st.info(tr("本次没有找到可推荐的岗位。可展开候选岗位查看详情。", "No jobs were recommended in this search. Expand the candidate list for details."))
-    for job, match in ranked:
-        st.write(f"{job.title} · {job.company} · {job.location or tr('地点未注明', 'Location not listed')}")
-        if not job.description:
-            st.caption(tr("初步推荐 · 依据职位名称，完整 JD 待确认", "Preliminary match · Based on the title, full description unconfirmed"))
-        st.write(match.reason)
-        if match.pending:
-            st.caption(tr(f"待确认：{match.pending}", f"To verify: {match.pending}"))
-        st.caption(tr(f"简历依据：{match.resume_evidence}", f"Résumé evidence: {match.resume_evidence}"))
-        st.caption(tr(f"来源：{job.source}", f"Source: {source_names.get(job.source, job.source)}"))
-        st.link_button(tr(f"查看职位原文 · {job.title}", f"View posting · {job.title}"), job.url)
-        with st.expander(tr("职位描述", "Job description")):
-            st.text(job.description or tr("平台未提供可用的职位描述。", "No usable job description was provided."))
+
+    filtered_ranked = ranked
+    if ranked:
+        available_sources = list(dict.fromkeys(job.source for job, _ in ranked))
+        filter_col1, filter_col2 = st.columns([2, 1])
+        with filter_col1:
+            selected_sources = st.multiselect(
+                tr("按来源筛选", "Filter by source"),
+                available_sources,
+                default=available_sources,
+                format_func=lambda src: tr(src, source_names.get(src, src)),
+                key="filter_sources",
+            )
+        with filter_col2:
+            min_score = st.slider(
+                tr("最低匹配分", "Minimum score"),
+                min_value=0,
+                max_value=100,
+                value=0,
+                step=5,
+                key="filter_min_score",
+            )
+        only_with_jd = st.checkbox(
+            tr("仅显示含完整 JD 的岗位", "Only jobs with full description"),
+            key="filter_only_jd",
+        )
+        filtered_ranked = [
+            (job, match)
+            for job, match in ranked
+            if job.source in selected_sources
+            and match.score >= min_score
+            and (not only_with_jd or bool(job.description))
+        ]
+        export_col1, export_col2 = st.columns(2)
+        with export_col1:
+            st.download_button(
+                tr("导出 Markdown 报告", "Export Markdown report"),
+                data=export_results_markdown(careers, roles, searched_city, fetched_at, filtered_ranked, language=language),
+                file_name="resume_job_recommendations.md",
+                mime="text/markdown",
+            )
+        with export_col2:
+            st.download_button(
+                tr("导出 CSV 表格", "Export CSV table"),
+                data=export_results_csv(filtered_ranked, language=language),
+                file_name="resume_job_recommendations.csv",
+                mime="text/csv",
+            )
+        if not filtered_ranked:
+            st.info(tr("当前筛选条件下没有匹配的岗位，可放宽筛选条件。", "No jobs match the current filters. Try relaxing them."))
+
+    for job, match in filtered_ranked:
+        with st.container(border=True):
+            header_col, score_col = st.columns([4, 1])
+            with header_col:
+                st.markdown(f"**{job.title}** · {job.company} · {job.location or tr('地点未注明', 'Location not listed')}")
+            with score_col:
+                st.markdown(f"**{tr('匹配度', 'Match')} {match.score}/100**")
+            st.progress(max(0, min(100, match.score)) / 100)
+            if not job.description:
+                st.caption(tr("初步推荐 · 依据职位名称，完整 JD 待确认", "Preliminary match · Based on the title, full description unconfirmed"))
+            st.write(match.reason)
+            if match.pending:
+                st.caption(tr(f"待确认：{match.pending}", f"To verify: {match.pending}"))
+            st.caption(tr(f"简历依据：{match.resume_evidence}", f"Résumé evidence: {match.resume_evidence}"))
+            st.caption(tr(f"来源：{job.source}", f"Source: {source_names.get(job.source, job.source)}"))
+            st.link_button(tr(f"查看职位原文 · {job.title}", f"View posting · {job.title}"), job.url)
+            with st.expander(tr("职位描述", "Job description")):
+                st.text(job.description or tr("平台未提供可用的职位描述。", "No usable job description was provided."))
     if details:
         with st.expander(tr("查看本次候选岗位", "View candidate jobs")):
             for job, status in details:
