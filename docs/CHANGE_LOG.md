@@ -272,3 +272,169 @@
   - `./.venv/bin/python -m py_compile *.py tests/*.py` 退出码 `0`；
   - `./.venv/bin/pytest -v` 实测 `26 passed`（0 failed, 0 errors）；
   - `AppTest.from_file('app.py')` 实测 0 异常，正常渲染主标题 `求职投递助手`。
+
+---
+
+## CHG-013 — 第三轮升级：透传 24365 薪资/学历/发布日期并接入官方招聘类型与学历筛选
+
+- **提交类型**：`feat(ncss)`
+- **变更原因**：
+  1. 实测 24365 列表接口已返回 `lowMonthPay`/`highMonthPay`、`degreeName` 与 `publishDate`/`updateDate`，且支持官方 `jobType`（全职/实习/兼职）与 `degreeCode`（专科/本科/硕士/博士）筛选参数，但此前完全被丢弃。
+- **改前 vs 改后**：
+  - **改前**：`Posting` 仅保留标题、公司、地点、描述、链接、来源；24365 查询硬编码空 `jobType`/`degreeCode`。
+  - **改后**：
+    - `ncss_jobs.py` 扩展 `Posting`（新增 `salary`、`degree`、`published_at` 默认字段），新增 `JOB_TYPE_OPTIONS`、`DEGREE_OPTIONS`、`_format_salary` 与 `_format_epoch_ms`，并让 `search_ncss_with_warnings` / `search_ncss` 支持传入 `job_type` 与 `degree_code`。
+    - `export_utils.py` 在 Markdown 报告与 CSV 导出（追加末尾 3 列，兼容既有列序）中同步保留薪资、学历与发布日期。
+- **涉及文件**：
+  - `ncss_jobs.py`
+  - `export_utils.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译与既有单元测试回归通过；`tests/test_agent_v3.py`（于 `CHG-020` 补齐）覆盖薪资/时间格式化与参数透传。
+
+---
+
+## CHG-014 — 新增本地 SQLite 投递追踪看板与历史浏览持久化 (`tracker_store.py`)
+
+- **提交类型**：`feat(tracker)`
+- **变更原因**：
+  1. 原有会话状态仅保存在内存 `st.session_state`，刷新页面后收藏与投递进度全部丢失；原仓库 `.gitignore` 早已预留 `*.db` 忽略规则。
+- **改前 vs 改后**：
+  - **改前**：无本地持久化存储，无法跨会话保存心仪岗位、投递状态或识别历史已看过岗位。
+  - **改后**：基于 Python 标准库 `sqlite3` 新增 `tracker_store.py`（零新增三方依赖），提供短连接线程安全的 `TrackerStore`：
+    - 维护 `saved_jobs` 与 `seen_jobs` 两张本地表（默认 `resume_job_tracker.db`）。
+    - 支持收藏岗位、状态流转（`待投递`/`已投递`/`笔面试中`/`Offer`/`已归档`）、个人备注、保存单岗诊断 Markdown 报告、按状态筛选及历史浏览去重标记。
+- **涉及文件**：
+  - `tracker_store.py`（新增）
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译与既有单元测试通过；`tests/test_tracker_store.py`（于 `CHG-020` 补齐）完整覆盖增删改查、状态筛选与历史浏览记录。
+
+---
+
+## CHG-015 — 新增预算受限的多步自主检索闭环、Agent 执行轨迹与双模型路由 (`agent_trace.py`)
+
+- **提交类型**：`feat(agent)`
+- **变更原因**：
+  1. 此前仅在首轮 0 结果时改词重试 1 次，当首轮仅命中 1–2 条或局部城市过窄时不会进一步自主补救；同时界面缺少每一步 Agent 决策轨迹与模型调用次数/耗时统计。
+  2. 检索初筛与单岗深度诊断对模型能力要求不同，需要支持分别指定模型（如初筛用 `deepseek-flash`，深度诊断用 `deepseek-chat` 或 `deepseek-reasoner`）。
+- **改前 vs 改后**：
+  - **改前**：固定 1 次 0 结果重试；单一模型环境变量；无执行轨迹或调用统计对象。
+  - **改后**：
+    - 新增 `agent_trace.py`（`TraceStep`、`UsageStats`、`RunTelemetry`），线程安全记录规划、多源检索、自主决策与打分每一步的决策原因、工具参数、返回摘要、耗时和模型调用次数。
+    - `job_recommendation.py` 升级 `_fetch_ncss_with_refinement` 支持 `max_agent_steps`（1–3 步预算上限：Step 1 首轮检索 → Step 2 结果不足 3 条时自主调词补查 → Step 3 同城仍不足 3 条时自主扩围至全国并去重合并），新增 `_build_chat_model` 兼容 `reasoner` 模型参数。
+    - `job_coach.py` 接入 `DEEPSEEK_COACH_MODEL` 与可选 `model_name`、`telemetry` 参数。
+- **涉及文件**：
+  - `agent_trace.py`（新增）
+  - `job_recommendation.py`
+  - `job_coach.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译与现有全部 26 个单元测试回归通过；`tests/test_agent_v3.py`（于 `CHG-020` 补齐）验证 3 步自主扩展与 `RunTelemetry` 轨迹记录。
+
+---
+
+## CHG-016 — 新增多岗位横向对比矩阵与限定上下文求职追问 (`job_compare_chat.py`)
+
+- **提交类型**：`feat(agent)`
+- **变更原因**：
+  1. 推荐出多个高分岗位后，用户往往需要在 2–4 个候选之间权衡技术契合度、短板成本与投递优先级，并针对当前结果做连续追问。
+- **改前 vs 改后**：
+  - **改前**：只能逐张查看单岗卡片，缺少横向对比与多轮上下文问答能力。
+  - **改后**：新增 `job_compare_chat.py`：
+    - `compare_jobs`：校验 2–4 个岗位输入，输出总建议、投递优先级、各维度对比表与取舍要点，并复用 `is_grounded` 核验引用原文。
+    - `answer_job_question`：严格将上下文限定为当前简历文本、推荐岗位与近期对话历史，禁止编造外部事实，并接入 `RunTelemetry` 调用统计。
+- **涉及文件**：
+  - `job_compare_chat.py`（新增）
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_agent_v3.py`（于 `CHG-020` 补齐）验证横向对比原文校验与限定上下文多轮问答。
+
+---
+
+## CHG-017 — 新增定制版简历一键生成与导出 (`resume_tailor.py`)
+
+- **提交类型**：`feat(tailor)`
+- **变更原因**：
+  1. 第二轮虽已给出原文对照的简历改写建议，但用户仍需手动回填到简历文件；直接让用户勾选采纳的真实改写条目并一键导出成品 `.docx`/`.md` 可显著缩短投递闭环。
+- **改前 vs 改后**：
+  - **改前**：仅展示改写建议文本，无自动回填与定制版文档导出。
+  - **改后**：新增 `resume_tailor.py`，提供：
+    - `apply_verified_rewrites`：支持精确子串及 PDF 换行/空白容错的单次精准替换，不修改未勾选段落。
+    - `build_tailored_resume_markdown` 与 `build_tailored_resume_docx`：生成保留标题与列表结构的定制版 `.md` 与 `.docx` 字节流。
+- **涉及文件**：
+  - `resume_tailor.py`（新增）
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_agent_v3.py` 与 `evals/run_eval.py`（于 `CHG-019`/`CHG-020` 补齐）验证替换保真度与 `.docx` 往返解析。
+
+---
+
+## CHG-018 — 全面升级双语 Streamlit 主界面，集成第三轮全部 Agent 与看板能力
+
+- **提交类型**：`feat(ui)`
+- **变更原因**：
+  1. 将 `CHG-013` ~ `CHG-017` 的底层能力统一融入双语交互界面，保持简洁结构并防止刷新丢状态或 `st.tabs` 内部控件冲突。
+- **改前 vs 改后**：
+  - **改前**：单页检索与单岗诊断视图，无 24365 筛选、无执行轨迹与调用统计、无持久化看板、无多岗对比与追问、无定制简历导出。
+  - **改后**：
+    - `app.py` 顶部拆分为「岗位检索与智能辅导」与「投递追踪看板」双标签页（未上传简历也可直接管理看板）。
+    - 「API 与模型配置」支持分别切换初筛模型与深度诊断/对比模型；搜索区新增 24365 招聘类型、学历要求与 `1–3` 步自主纠错滑块。
+    - 结果区新增「Agent 执行轨迹与调用统计」面板、历史已浏览去重筛选、卡片薪资/学历/发布日期展示、一键收藏到 SQLite、采纳改写后下载定制版 `.docx`/`.md` 简历、2–4 岗位横向对比矩阵及限定上下文对话追问表单。
+    - 同步更新 `.env.example` 与 `README.md`。
+- **涉及文件**：
+  - `app.py`
+  - `.env.example`
+  - `README.md`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译、`pytest` 与 `AppTest.from_file('app.py')` 零异常验证。
+
+---
+
+## CHG-019 — 新增 GitHub Actions CI 自动测试流水线与离线基准评测 (`evals/run_eval.py`)
+
+- **提交类型**：`ci(eval)`
+- **变更原因**：
+  1. 多人协作时每次 Push / PR 需要自动化回归门禁，防止后续改坏解析、原文防幻觉校验或流水线契约。
+- **改前 vs 改后**：
+  - **改前**：仅靠本地手动执行 `pytest`，无仓库 CI 配置与固定离线评测基准。
+  - **改后**：
+    - 新增 `.github/workflows/ci.yml`，在 `push` 与 `pull_request` 时于 Python 3.14 自动执行 `py_compile`、`pytest -v` 与 `evals/run_eval.py`。
+    - 新增 `evals/run_eval.py`，提供确定性离线基准评测（原文校验正反例精确率/召回率、多格式解析、Coach 防幻觉拦截与 `.docx` 定制简历往返保真度）。
+- **涉及文件**：
+  - `.github/workflows/ci.yml`（新增）
+  - `evals/run_eval.py`（新增）
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 本地运行 `./.venv/bin/python evals/run_eval.py` 全部基准断言通过（退出码 `0`）。
+
+---
+
+## CHG-020 — 补齐第三轮全量离线单元测试与最终回归验证
+
+- **提交类型**：`test(v3)`
+- **变更原因**：
+  1. 为 SQLite 看板、24365 新字段与筛选透传、3 步自主 Agent 闭环与轨迹统计、多岗对比、限定追问及定制简历导出建立自动化回归保障。
+- **改前 vs 改后**：
+  - **改前**：测试套件覆盖前两轮共 26 个用例，尚未覆盖第三轮新增模块。
+  - **改后**：
+    - 新增 `tests/test_tracker_store.py`：验证 SQLite 收藏、去重更新、状态流转筛选、删除及历史浏览记录。
+    - 新增 `tests/test_agent_v3.py`（4 个测试）：覆盖 24365 薪资/时间戳格式化与 `jobType`/`degreeCode` 透传、3 步自主检索闭环与 `RunTelemetry` 轨迹、多岗对比防幻觉与限定上下文问答、定制版 `.md`/`.docx` 往返解析保真度。
+- **涉及文件**：
+  - `tests/test_tracker_store.py`（新增）
+  - `tests/test_agent_v3.py`（新增）
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - `./.venv/bin/python -m py_compile *.py tests/*.py evals/*.py` 退出码 `0`；
+  - `./.venv/bin/pytest -v` 实测 `31 passed`（0 failed, 0 errors）；
+  - `./.venv/bin/python evals/run_eval.py` 实测全部基准通过（Grounding `12/12`, Multi-format parsing `3/3`, Coach blocked=`2`, DOCX round-trip=`OK`）；
+  - `AppTest.from_file('app.py')` 实测 `0` 异常，正常渲染双标签页（`tabs: 2`）。

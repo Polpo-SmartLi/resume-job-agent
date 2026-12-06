@@ -35,6 +35,12 @@ def export_results_markdown(careers, roles, city, fetched_at, ranked, language="
         location = job.location or ("Location not listed" if is_english else "地点未注明")
         lines.append(f"### {index}. {job.title} — {job.company} ({match.score}/100)")
         lines.append(f"- **{'Location' if is_english else '地点'}**: {location}")
+        if getattr(job, "salary", ""):
+            lines.append(f"- **{'Salary' if is_english else '薪资'}**: {job.salary}")
+        if getattr(job, "degree", ""):
+            lines.append(f"- **{'Degree' if is_english else '学历要求'}**: {job.degree}")
+        if getattr(job, "published_at", ""):
+            lines.append(f"- **{'Published' if is_english else '发布日期'}**: {job.published_at}")
         lines.append(f"- **{'Source' if is_english else '来源'}**: {job.source}")
         lines.append(f"- **{'Reason' if is_english else '推荐理由'}**: {match.reason}")
         if match.pending:
@@ -49,9 +55,9 @@ def export_results_csv(ranked, language="中文"):
     """Build UTF-8-SIG encoded CSV bytes for spreadsheet import."""
     is_english = language == "English"
     headers = (
-        ["Score", "Title", "Company", "Location", "Source", "Has Full JD", "Reason", "Pending", "Resume Evidence", "URL"]
+        ["Score", "Title", "Company", "Location", "Source", "Has Full JD", "Reason", "Pending", "Resume Evidence", "URL", "Salary", "Degree", "Published"]
         if is_english
-        else ["匹配分", "职位名称", "公司", "地点", "来源", "含完整JD", "匹配理由", "待确认项", "简历依据", "原文链接"]
+        else ["匹配分", "职位名称", "公司", "地点", "来源", "含完整JD", "匹配理由", "待确认项", "简历依据", "原文链接", "薪资", "学历要求", "发布日期"]
     )
     buffer = io.StringIO()
     writer = csv.writer(buffer)
@@ -69,6 +75,9 @@ def export_results_csv(ranked, language="中文"):
             match.pending,
             match.resume_evidence,
             job.url,
+            getattr(job, "salary", ""),
+            getattr(job, "degree", ""),
+            getattr(job, "published_at", ""),
         ])
     return buffer.getvalue().encode("utf-8-sig")
 
