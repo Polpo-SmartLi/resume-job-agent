@@ -395,3 +395,23 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 语法编译、`pytest` 与 `AppTest.from_file('app.py')` 零异常验证。
+
+---
+
+## CHG-019 — 新增 GitHub Actions CI 自动测试流水线与离线基准评测 (`evals/run_eval.py`)
+
+- **提交类型**：`ci(eval)`
+- **变更原因**：
+  1. 多人协作时每次 Push / PR 需要自动化回归门禁，防止后续改坏解析、原文防幻觉校验或流水线契约。
+- **改前 vs 改后**：
+  - **改前**：仅靠本地手动执行 `pytest`，无仓库 CI 配置与固定离线评测基准。
+  - **改后**：
+    - 新增 `.github/workflows/ci.yml`，在 `push` 与 `pull_request` 时于 Python 3.14 自动执行 `py_compile`、`pytest -v` 与 `evals/run_eval.py`。
+    - 新增 `evals/run_eval.py`，提供确定性离线基准评测（原文校验正反例精确率/召回率、多格式解析、Coach 防幻觉拦截与 `.docx` 定制简历往返保真度）。
+- **涉及文件**：
+  - `.github/workflows/ci.yml`（新增）
+  - `evals/run_eval.py`（新增）
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 本地运行 `./.venv/bin/python evals/run_eval.py` 全部基准断言通过（退出码 `0`）。

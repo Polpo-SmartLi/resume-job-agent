@@ -9,6 +9,7 @@ Detailed rationale, before/after comparisons, and verification evidence are reco
 - **CHG-005**: Parallelized multi-source retrieval (`24365`, employer sites, regional boards, Guopin) via `ThreadPoolExecutor`, added thread-safe main-thread `progress_callback` reporting, batched LLM ranking (`batch_size=10`), and unified cross-source deduplication with global score sorting in `job_recommendation.py`.
 
 ### Added
+- **CHG-019**: Added GitHub Actions workflow (`.github/workflows/ci.yml`) running `py_compile`, `pytest`, and deterministic offline benchmark (`evals/run_eval.py`) on Python 3.14.
 - **CHG-018**: Upgraded `app.py`, `.env.example`, and `README.md` with top-level Search/Tracker tabs, dual-model selectors, 24365 job-type/degree filters, salary/degree/date badges, Agent execution trace & telemetry panel, SQLite application tracker tab & seen-job filtering, 2–4 job comparison matrix, scoped Q&A form, and one-click tailored `.docx`/`.md` résumé downloads.
 - **CHG-017**: Added `resume_tailor.py` (`apply_verified_rewrites`, `build_tailored_resume_markdown`, `build_tailored_resume_docx`) to apply user-accepted grounded edits into downloadable tailored `.md` and `.docx` résumés.
 - **CHG-016**: Added `job_compare_chat.py` providing grounded 2–4 job side-by-side comparison (`compare_jobs`, `ComparisonResult`) and scoped multi-turn follow-up Q&A (`answer_job_question`).
