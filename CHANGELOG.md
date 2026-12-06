@@ -9,6 +9,7 @@ Detailed rationale, before/after comparisons, and verification evidence are reco
 - **CHG-005**: Parallelized multi-source retrieval (`24365`, employer sites, regional boards, Guopin) via `ThreadPoolExecutor`, added thread-safe main-thread `progress_callback` reporting, batched LLM ranking (`batch_size=10`), and unified cross-source deduplication with global score sorting in `job_recommendation.py`.
 
 ### Added
+- **CHG-012**: Added `tests/test_job_coach.py` and expanded `tests/test_export_utils.py` covering grounded diagnosis verification, fabricated claim filtering, empty-JD warnings, and bilingual diagnosis Markdown export (`26` total tests passing).
 - **CHG-011**: Integrated on-demand single-job diagnosis & résumé tailoring UI (`深度诊断与简历定制`) into `app.py` with 4 bilingual tabs (`Strengths & Gaps`, `Résumé Rewrites`, `Interview Prep`, `Outreach & Export`) and documented the feature in `README.md`.
 - **CHG-010**: Added `export_diagnosis_markdown` in `export_utils.py` to export bilingual single-job diagnosis, résumé rewrites, interview prep, and outreach drafts as Markdown.
 - **CHG-009**: Added grounded single-job coaching engine (`job_coach.py`: `diagnose_job`, `JobDiagnosis`, `DiagnosisResult`) generating JD strength/gap breakdowns, verbatim-verified résumé rewrite suggestions, tailored interview prep questions, and bilingual HR outreach drafts.

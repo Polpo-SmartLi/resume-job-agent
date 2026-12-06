@@ -250,3 +250,25 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 语法编译与 `AppTest.from_file('app.py')` 无异常检查（于 `CHG-012` 执行）。
+
+---
+
+## CHG-012 — 补齐单岗深度诊断与双语诊断报告导出的离线自动化测试
+
+- **提交类型**：`test(coach)`
+- **变更原因**：
+  1. 为 `job_coach.py` 与新增的 `export_diagnosis_markdown` 建立防幻觉校验与格式导出回归保障。
+- **改前 vs 改后**：
+  - **改前**：单元测试覆盖第 1 轮共 22 个用例，尚未覆盖 `job_coach.py` 与 `export_diagnosis_markdown`。
+  - **改后**：
+    - 新增 `tests/test_job_coach.py`（3 个测试用例）：覆盖 Mock 模型完整诊断、编造优势/改写/面试引文的严格拦截与计数告警、缺 JD 保守提示及缺失 API 密钥校验。
+    - 扩展 `tests/test_export_utils.py`：新增 `test_export_diagnosis_markdown_bilingual` 验证中/英文单岗诊断报告 Markdown 导出。
+- **涉及文件**：
+  - `tests/test_job_coach.py`（新增）
+  - `tests/test_export_utils.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - `./.venv/bin/python -m py_compile *.py tests/*.py` 退出码 `0`；
+  - `./.venv/bin/pytest -v` 实测 `26 passed`（0 failed, 0 errors）；
+  - `AppTest.from_file('app.py')` 实测 0 异常，正常渲染主标题 `求职投递助手`。
