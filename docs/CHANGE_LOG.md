@@ -135,3 +135,32 @@
   - `docs/CHANGE_LOG.md`
 - **验证方式**：
   - 语法编译与 Streamlit 无头健康检查通过；`tests/test_export_utils.py`（于 `CHG-007` 补齐）覆盖双语 Markdown 与 CSV 导出格式。
+
+---
+
+## CHG-007 — 建立离线自动化单元测试与流水线回归测试套件 (`tests/`)
+
+- **提交类型**：`test(suite)`
+- **变更原因**：
+  1. 原仓库没有任何自动化测试，修改解析、原文校验、去重排序或抓取边界时缺少回归保障。
+- **改前 vs 改后**：
+  - **改前**：无 `tests/` 目录与测试脚本。
+  - **改后**：新增 `tests/` 离线测试套件，无需外部 API Key 或网络请求即可完整回归核心链路：
+    - `tests/conftest.py`：注入仓库根目录到 `sys.path`。
+    - `tests/test_resume_parser.py`：验证 `.txt`（UTF-8/GB18030）、`.md`、`.docx`（段落+合并单元格表格）、低文本扫描 PDF 告警、加密 PDF 拦截及不支持格式报错。
+    - `tests/test_grounding.py`：验证 PDF 换行、中英空格、全半角标点、Markdown 标记容错以及编造/空串/单字拒绝。
+    - `tests/test_ncss_and_sources.py`：验证 24365 城市软降级、JD HTML 解析、地方站点别名、`public_url` 安全校验及 `postings_from_pages` 外链过滤。
+    - `tests/test_recommendation_pipeline.py`：Mock 模型与接口，验证主线程进度回调、首轮 0 结果 1 步改词闭环、>12 岗位分批打分合并、跨来源去重与全局排序。
+    - `tests/test_export_utils.py`：验证中/英双语 Markdown 报告与 UTF-8-SIG CSV 转义输出。
+- **涉及文件**：
+  - `tests/conftest.py`
+  - `tests/test_resume_parser.py`
+  - `tests/test_grounding.py`
+  - `tests/test_ncss_and_sources.py`
+  - `tests/test_recommendation_pipeline.py`
+  - `tests/test_export_utils.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - `./.venv/bin/python -m py_compile *.py tests/*.py` 退出码 0；
+  - `./.venv/bin/pytest -v` 实测 `18 passed`（0 failed, 0 errors）。
