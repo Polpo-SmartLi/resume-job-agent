@@ -192,3 +192,83 @@
   - `./.venv/bin/python -m py_compile *.py tests/*.py` 退出码 `0`；
   - `./.venv/bin/pytest -v` 实测 `22 passed`（0 failed, 0 errors）；
   - 实时调用 `ncss_jobs.search_ncss_with_warnings(["Python"], ["上海"])` 返回 `4` 条在招职位（`failed=0`），`deepseek_web` TLS 握手正常完成（返回预期 `HTTP 401` 而非证书错误）。
+
+---
+
+## CHG-009 — 第二轮升级：新增防幻觉单岗深度诊断与简历定制引擎 (`job_coach.py`)
+
+- **提交类型**：`feat(coach)`
+- **变更原因**：
+  1. 第一轮已完成“找得到、排得准、导得出”，但针对用户真正心仪的某个具体岗位，仍缺少 JD 逐条差距拆解、针对性简历改写、高频面试预演与沟通开场白生成等核心求职 Agent 辅导能力。
+  2. 为避免全量岗位诊断浪费 Token，且坚守项目一贯的“防幻觉/原文可核验”底线，需要一套按需触发、带严格原文校验的独立诊断模块。
+- **改前 vs 改后**：
+  - **改前**：系统在给出岗位推荐列表与匹配理由后即结束，无单岗深度诊断与定制辅导能力。
+  - **改后**：新增 `job_coach.py`，定义 `MatchedStrength`、`SkillGap`、`ResumeRewrite`、`InterviewQuestion`、`JobDiagnosis` 与 `DiagnosisResult`，提供 `diagnose_job(...)`：
+    - 使用 `text_grounding.is_grounded` 逐条核验 `strengths[].resume_evidence`、`rewrites[].original_excerpt` 与 `interview_questions[].resume_evidence`，自动剔除未在简历原文出现的编造优势/改写条目，并在 `warnings` 中透明提示。
+    - 缺失完整 JD 时自动降级并附带保守分析提示，严格禁止猜测未写明的任职要求。
+- **涉及文件**：
+  - `job_coach.py`（新增）
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_job_coach.py`（于 `CHG-012` 补齐）验证完整诊断输出、编造条目拦截、PDF/空格容错校验与缺 JD 告警。
+
+---
+
+## CHG-010 — 新增单岗深度诊断报告 Markdown 导出 (`export_utils.py`)
+
+- **提交类型**：`feat(export)`
+- **变更原因**：
+  1. 用户完成单岗深度诊断后，需要将优势/差距拆解、简历改写前后对比、定向面试题及中英文 HR 开场白保存或分享给朋友协同修改。
+- **改前 vs 改后**：
+  - **改前**：`export_utils.py` 仅支持导出岗位列表级的 `export_results_markdown` 与 `export_results_csv`。
+  - **改后**：新增 `export_diagnosis_markdown(job, match, diagnosis_result, language="中文")`，支持中/英双语结构化输出目标岗位元信息、综合评估、核验提示、优势与差距、原文对照改写、面试题及中英开场白草稿。
+- **涉及文件**：
+  - `export_utils.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译通过；`tests/test_export_utils.py`（于 `CHG-012` 补齐）覆盖单岗诊断报告双语导出格式。
+
+---
+
+## CHG-011 — 在 Streamlit 页面集成按需单岗深度诊断与简历定制交互面板
+
+- **提交类型**：`feat(ui)`
+- **变更原因**：
+  1. 需要将 `job_coach.diagnose_job` 与 `export_diagnosis_markdown` 接入双语主界面，让用户只针对感兴趣的岗位按需生成深度诊断，同时避免筛选条变动导致按钮 key 冲突。
+- **改前 vs 改后**：
+  - **改前**：每张岗位卡片仅有「查看职位原文」与「职位描述」折叠区。
+  - **改后**：
+    - `app.py` 为每张推荐卡片增加基于 `(resume_id, job.url, job.title, job.company)` 哈希的稳定唯一按钮「深度诊断与简历定制」（已生成后显示「重新生成深度诊断」），结果缓存在 `st.session_state["job_diagnoses"]`。
+    - 展开面板包含核验告警、总评及 4 个全量中/英双语标签页：`优势与差距`、`简历改写建议`（原文 vs 改写对比）、`定向面试题`、`HR 开场白与导出`（一键复制代码块 + Markdown 报告下载）。
+    - 同步更新 `README.md` 功能概览。
+- **涉及文件**：
+  - `app.py`
+  - `README.md`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - 语法编译与 `AppTest.from_file('app.py')` 无异常检查（于 `CHG-012` 执行）。
+
+---
+
+## CHG-012 — 补齐单岗深度诊断与双语诊断报告导出的离线自动化测试
+
+- **提交类型**：`test(coach)`
+- **变更原因**：
+  1. 为 `job_coach.py` 与新增的 `export_diagnosis_markdown` 建立防幻觉校验与格式导出回归保障。
+- **改前 vs 改后**：
+  - **改前**：单元测试覆盖第 1 轮共 22 个用例，尚未覆盖 `job_coach.py` 与 `export_diagnosis_markdown`。
+  - **改后**：
+    - 新增 `tests/test_job_coach.py`（3 个测试用例）：覆盖 Mock 模型完整诊断、编造优势/改写/面试引文的严格拦截与计数告警、缺 JD 保守提示及缺失 API 密钥校验。
+    - 扩展 `tests/test_export_utils.py`：新增 `test_export_diagnosis_markdown_bilingual` 验证中/英文单岗诊断报告 Markdown 导出。
+- **涉及文件**：
+  - `tests/test_job_coach.py`（新增）
+  - `tests/test_export_utils.py`
+  - `CHANGELOG.md`
+  - `docs/CHANGE_LOG.md`
+- **验证方式**：
+  - `./.venv/bin/python -m py_compile *.py tests/*.py` 退出码 `0`；
+  - `./.venv/bin/pytest -v` 实测 `26 passed`（0 failed, 0 errors）；
+  - `AppTest.from_file('app.py')` 实测 0 异常，正常渲染主标题 `求职投递助手`。
